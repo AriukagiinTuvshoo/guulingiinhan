@@ -3,8 +3,9 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { Plus } from 'lucide-react';
-import { ApiError, api } from '../../lib/api';
+import { ApiError, api, type Person } from '../../lib/api';
 import { useAppShellContext } from '../../components/app-shell';
+import { FamilyRemindersCard } from '../../components/family-reminders-card';
 import styles from './news.module.css';
 
 type Announcement = {
@@ -22,6 +23,7 @@ export default function NewsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [isAdmin, setIsAdmin] = useState(false);
+  const [familyPersons, setFamilyPersons] = useState<Person[]>([]);
 
   const load = useCallback(async (next: number) => {
     setLoading(true); setError('');
@@ -42,6 +44,18 @@ export default function NewsPage() {
       .catch(() => { if (active) setIsAdmin(false); });
     return () => { active = false; };
   }, []);
+
+  useEffect(() => {
+    if (!familyId) {
+      setFamilyPersons([]);
+      return;
+    }
+    let active = true;
+    void api<Person[]>(`/families/${encodeURIComponent(familyId)}/persons`)
+      .then((rows) => { if (active) setFamilyPersons(Array.isArray(rows) ? rows : []); })
+      .catch(() => { if (active) setFamilyPersons([]); });
+    return () => { active = false; };
+  }, [familyId]);
 
   const canPublish = isAdmin || currentFamily?.role === 'owner';
   const treeHref = familyId ? `/tree?family=${encodeURIComponent(familyId)}` : '/tree';
@@ -69,6 +83,9 @@ export default function NewsPage() {
         </Link>
       )}
     </header>
+    {familyPersons.length > 0 && familyId && (
+      <FamilyRemindersCard persons={familyPersons} familyId={familyId} />
+    )}
     {error && <div role="alert" className={styles.error}>{error} <button type="button" onClick={() => void load(page)}>Дахин оролдох</button></div>}
     {loading ? <p role="status" className={styles.state}>Мэдээг ачаалж байна…</p> : items.length === 0 && !error ? (
       <section className={styles.state}>

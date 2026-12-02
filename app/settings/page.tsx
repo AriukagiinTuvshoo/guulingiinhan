@@ -18,6 +18,7 @@ import {
   LogOut,
   Mail,
   Palette,
+  Pencil,
   Phone,
   RefreshCw,
   ShieldCheck,
@@ -85,6 +86,20 @@ function SettingsContent() {
   const [insertParentGender, setInsertParentGender] = useState<'male' | 'female' | 'unknown'>('unknown');
   const [reparentBusy, setReparentBusy] = useState(false);
 
+  // My created relatives quick-editor state
+  const [editingRelId, setEditingRelId] = useState<string | null>(null);
+  const [relBusy, setRelBusy] = useState(false);
+  const [relForm, setRelForm] = useState({
+    last_name: '',
+    first_name: '',
+    gender: 'unknown',
+    is_alive: true,
+    birth_date: '',
+    death_date: '',
+    birth_place: '',
+    short_description: '',
+  });
+
   const loadSequence = useRef(0);
   const loadAbortRef = useRef<AbortController | null>(null);
   const mutationSequence = useRef(0);
@@ -93,6 +108,83 @@ function SettingsContent() {
     () => families.find((family) => family.id === familyId) ?? families[0] ?? null,
     [families, familyId],
   );
+
+  // Load family members list for parent selection & "My created relatives" quick-editor
+  useEffect(() => {
+    if (!selectedFamily?.id) {
+      setFamilyPeople([]);
+      return;
+    }
+    let active = true;
+    api<Person[]>(`/families/${encodeURIComponent(selectedFamily.id)}/persons`)
+      .then((rows) => {
+        if (active) setFamilyPeople(Array.isArray(rows) ? rows : []);
+      })
+      .catch(() => {
+        if (active) setFamilyPeople([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [selectedFamily?.id]);
+
+  const myCreatedRelatives = useMemo(
+    () =>
+      familyPeople.filter(
+        (p) => Boolean(user?.id) && p.created_by === user?.id && p.id !== user?.person_id,
+      ),
+    [familyPeople, user?.id, user?.person_id],
+  );
+
+  function startEditRelative(person: Person) {
+    setEditingRelId(person.id);
+    setRelForm({
+      last_name: person.last_name || '',
+      first_name: person.first_name || '',
+      gender: person.gender || 'unknown',
+      is_alive: person.is_alive !== false,
+      birth_date: person.birth_date || '',
+      death_date: person.death_date || '',
+      birth_place: person.birth_place || '',
+      short_description: person.short_description || '',
+    });
+  }
+
+  async function saveCreatedRelative(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!selectedFamily?.id || !editingRelId || relBusy) return;
+    if (!relForm.first_name.trim()) {
+      setNotice({ kind: 'error', text: 'Төрлийнхөө нэрийг оруулна уу.' });
+      return;
+    }
+    setRelBusy(true);
+    setNotice(null);
+    try {
+      const updated = await api<Person>(
+        `/families/${encodeURIComponent(selectedFamily.id)}/persons/${encodeURIComponent(editingRelId)}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({
+            first_name: relForm.first_name.trim(),
+            last_name: relForm.last_name.trim(),
+            gender: relForm.gender,
+            is_alive: relForm.is_alive,
+            birth_date: relForm.birth_date || null,
+            death_date: relForm.is_alive ? null : relForm.death_date || null,
+            birth_place: relForm.birth_place.trim() || null,
+            short_description: relForm.short_description.trim() || null,
+          }),
+        },
+      );
+      setFamilyPeople((prev) => prev.map((p) => (p.id === updated.id ? { ...p, ...updated } : p)));
+      setEditingRelId(null);
+      setNotice({ kind: 'success', text: `${personName(updated)} — мэдээлэл амжилттай шинэчлэгдлээ.` });
+    } catch (cause) {
+      setNotice({ kind: 'error', text: friendlyError(cause, 'Төрлийн мэдээллийг хадгалж чадсангүй.') });
+    } finally {
+      setRelBusy(false);
+    }
+  }
 
   // Load linked person's full details so the user can edit any info they entered during onboarding
   useEffect(() => {
@@ -124,11 +216,6 @@ function SettingsContent() {
       .catch(() => {
         if (active) setProfileLoaded(false);
       });
-    api<Person[]>(`/families/${encodeURIComponent(selectedFamily.id)}/persons`)
-      .then((rows) => {
-        if (active) setFamilyPeople(Array.isArray(rows) ? rows : []);
-      })
-      .catch(() => undefined);
     return () => {
       active = false;
     };
@@ -657,6 +744,178 @@ function SettingsContent() {
                     </button>
                   </div>
                 </form>
+              </article>
+            )}
+
+            {selectedFamily && myCreatedRelatives.length > 0 && (
+              <article className="settings-v2-card">
+                <div className="settings-v2-icon-title" style={{ marginBottom: 14 }}>
+                  <UsersRound size={18} />
+                  <div>
+                    <h3>Миний нэмсэн ойрын төрлүүд ({myCreatedRelatives.length})</h3>
+                    <small>Таны өөрөө бүртгэсэн төрөл саднуудын мэдээллийг эндээс нэг дороос шууд засах боломжтой.</small>
+                  </div>
+                </div>
+                <div style={{ display: 'grid', gap: 10 }}>
+                  {myCreatedRelatives.map((rel) => {
+                    const isEditing = editingRelId === rel.id;
+                    const lifeMeta = [
+                      rel.birth_date ? `${rel.birth_date.slice(0, 4)} он` : null,
+                      rel.is_alive === false ? 'Нас барсан' : 'Амьд сэрүүн',
+                      rel.birth_place || null,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ');
+
+                    return (
+                      <div
+                        key={rel.id}
+                        style={{
+                          padding: '12px 14px',
+                          borderRadius: 12,
+                          border: isEditing ? '1.5px solid var(--pr)' : '1px solid var(--goldl)',
+                          background: 'var(--bg)',
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                          <div>
+                            <strong style={{ fontSize: 14.5, color: 'var(--hd)' }}>{personName(rel)}</strong>
+                            <div style={{ fontSize: 12.5, color: 'var(--gt)', marginTop: 2 }}>{lifeMeta}</div>
+                          </div>
+                          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                            <button
+                              type="button"
+                              className="hush-chip-btn"
+                              onClick={() => (isEditing ? setEditingRelId(null) : startEditRelative(rel))}
+                              style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
+                            >
+                              <Pencil size={13} aria-hidden="true" />
+                              {isEditing ? 'Болих' : 'Засах'}
+                            </button>
+                            <Link
+                              className="hush-chip-btn"
+                              href={`/tree?family=${encodeURIComponent(selectedFamily.id)}&person=${encodeURIComponent(rel.id)}`}
+                            >
+                              Модонд харах
+                            </Link>
+                            <Link
+                              className="hush-chip-btn"
+                              href={`/profile?family=${encodeURIComponent(selectedFamily.id)}&person=${encodeURIComponent(rel.id)}`}
+                            >
+                              Профайл →
+                            </Link>
+                          </div>
+                        </div>
+
+                        {isEditing && (
+                          <form onSubmit={saveCreatedRelative} style={{ display: 'grid', gap: 12, marginTop: 14, paddingTop: 12, borderTop: '1px solid var(--goldl)' }}>
+                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10 }}>
+                              <label style={{ display: 'grid', gap: 4, fontSize: 12.5, fontWeight: 600 }}>
+                                Овог
+                                <input
+                                  value={relForm.last_name}
+                                  onChange={(e) => setRelForm({ ...relForm, last_name: e.target.value })}
+                                  maxLength={120}
+                                  disabled={relBusy}
+                                  style={{ minHeight: 40, padding: '7px 10px', borderRadius: 10, border: '1.5px solid var(--goldl)', background: 'var(--card, var(--bg))', color: 'var(--hd)', font: 'inherit' }}
+                                />
+                              </label>
+                              <label style={{ display: 'grid', gap: 4, fontSize: 12.5, fontWeight: 600 }}>
+                                Нэр *
+                                <input
+                                  required
+                                  value={relForm.first_name}
+                                  onChange={(e) => setRelForm({ ...relForm, first_name: e.target.value })}
+                                  maxLength={120}
+                                  disabled={relBusy}
+                                  style={{ minHeight: 40, padding: '7px 10px', borderRadius: 10, border: '1.5px solid var(--goldl)', background: 'var(--card, var(--bg))', color: 'var(--hd)', font: 'inherit' }}
+                                />
+                              </label>
+                              <label style={{ display: 'grid', gap: 4, fontSize: 12.5, fontWeight: 600 }}>
+                                Хүйс
+                                <select
+                                  value={relForm.gender}
+                                  onChange={(e) => setRelForm({ ...relForm, gender: e.target.value })}
+                                  disabled={relBusy}
+                                  style={{ minHeight: 40, padding: '7px 10px', borderRadius: 10, border: '1.5px solid var(--goldl)', background: 'var(--card, var(--bg))', color: 'var(--hd)', font: 'inherit' }}
+                                >
+                                  <option value="male">Эрэгтэй</option>
+                                  <option value="female">Эмэгтэй</option>
+                                  <option value="unknown">Тодорхойгүй</option>
+                                </select>
+                              </label>
+                              <label style={{ display: 'grid', gap: 4, fontSize: 12.5, fontWeight: 600 }}>
+                                Төлөв
+                                <select
+                                  value={relForm.is_alive ? 'alive' : 'deceased'}
+                                  onChange={(e) => setRelForm({ ...relForm, is_alive: e.target.value === 'alive' })}
+                                  disabled={relBusy}
+                                  style={{ minHeight: 40, padding: '7px 10px', borderRadius: 10, border: '1.5px solid var(--goldl)', background: 'var(--card, var(--bg))', color: 'var(--hd)', font: 'inherit' }}
+                                >
+                                  <option value="alive">Амьд сэрүүн</option>
+                                  <option value="deceased">Нас барсан</option>
+                                </select>
+                              </label>
+                            </div>
+
+                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10 }}>
+                              <div style={{ display: 'grid', gap: 4 }}>
+                                <span style={{ fontSize: 12.5, fontWeight: 600 }}>Төрсөн огноо</span>
+                                <SmartDateInput
+                                  value={relForm.birth_date}
+                                  onChange={(val: string) => setRelForm({ ...relForm, birth_date: val })}
+                                  disabled={relBusy}
+                                />
+                              </div>
+                              {!relForm.is_alive && (
+                                <div style={{ display: 'grid', gap: 4 }}>
+                                  <span style={{ fontSize: 12.5, fontWeight: 600 }}>Нас барсан огноо</span>
+                                  <SmartDateInput
+                                    value={relForm.death_date}
+                                    onChange={(val: string) => setRelForm({ ...relForm, death_date: val })}
+                                    disabled={relBusy}
+                                  />
+                                </div>
+                              )}
+                            </div>
+
+                            <label style={{ display: 'grid', gap: 4, fontSize: 12.5, fontWeight: 600 }}>
+                              Төрсөн газар / Нутаг
+                              <input
+                                value={relForm.birth_place}
+                                onChange={(e) => setRelForm({ ...relForm, birth_place: e.target.value })}
+                                maxLength={240}
+                                disabled={relBusy}
+                                style={{ minHeight: 40, padding: '7px 10px', borderRadius: 10, border: '1.5px solid var(--goldl)', background: 'var(--card, var(--bg))', color: 'var(--hd)', font: 'inherit' }}
+                              />
+                            </label>
+
+                            <label style={{ display: 'grid', gap: 4, fontSize: 12.5, fontWeight: 600 }}>
+                              Товч намтар
+                              <textarea
+                                rows={2}
+                                value={relForm.short_description}
+                                onChange={(e) => setRelForm({ ...relForm, short_description: e.target.value })}
+                                maxLength={1000}
+                                disabled={relBusy}
+                                style={{ padding: '8px 10px', borderRadius: 10, border: '1.5px solid var(--goldl)', background: 'var(--card, var(--bg))', color: 'var(--hd)', font: 'inherit', resize: 'vertical' }}
+                              />
+                            </label>
+
+                            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                              <button type="submit" className="dash-tree-showcase__open" disabled={relBusy}>
+                                {relBusy ? 'Хадгалж байна…' : 'Өөрчлөлт хадгалах'}
+                              </button>
+                              <button type="button" className="hush-chip-btn" disabled={relBusy} onClick={() => setEditingRelId(null)}>
+                                Болих
+                              </button>
+                            </div>
+                          </form>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
               </article>
             )}
 

@@ -39,6 +39,7 @@ import { PedigreeWizardModal, RelativeRole } from '../../components/pedigree-wiz
 import { KinshipCalculatorModal } from '../../components/kinship-calculator-modal';
 import { ClanRelativesRequestModal } from '../../components/clan-relatives-request-modal';
 import { ClanReviewerDrawer } from '../../components/clan-reviewer-drawer';
+import { FamilyRemindersCard } from '../../components/family-reminders-card';
 import GoldenHeritageTree from '../../components/golden-heritage-tree';
 import HushTreeView from '../../components/hush-tree-view';
 import ToonoTreeView from '../../components/toono-tree-view';
@@ -1501,6 +1502,15 @@ function TreePageContent() {
                     Админ хэсгээс удмын эх хүнийг тохируулна уу →
                   </Link>
                 </p>
+              )}
+
+              {tree && tree.persons.length > 0 && (
+                <FamilyRemindersCard
+                  persons={tree.persons}
+                  familyId={familyId}
+                  compact
+                  onSelectPerson={(pid) => setSelectedId(pid)}
+                />
               )}
 
               {layout.branches.length > 0 && (

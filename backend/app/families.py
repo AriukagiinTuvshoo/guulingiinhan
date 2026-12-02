@@ -238,6 +238,7 @@ class PersonOut(BaseModel):
     death_place: str | None
     short_description: str | None
     visibility: str
+    created_by: UUID | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -304,6 +305,7 @@ class PersonDirectoryItem(BaseModel):
     profile_photo_url: str | None = None
     short_description: str | None
     visibility: str
+    created_by: UUID | None = None
     created_at: datetime
     updated_at: datetime
     lineage_id: UUID | None
