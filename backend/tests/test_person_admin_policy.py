@@ -6,7 +6,7 @@ import pytest
 from conftest import register_verified
 from sqlalchemy import select
 
-from app.models import AdminGrant, FamilyMember, Lineage, Person, UserPersonLink
+from app.models import AdminGrant, FamilyMember, Lineage, Person, User, UserPersonLink
 
 
 def setup_records(client, database, *, role="owner", admin_role=None):
@@ -19,6 +19,17 @@ def setup_records(client, database, *, role="owner", admin_role=None):
     with database() as db:
         member = db.scalar(select(FamilyMember).where(FamilyMember.user_id == user_id, FamilyMember.family_id == UUID(family_id)))
         member.role = role
+        # Create the second record on behalf of a different creator. Otherwise
+        # this fixture accidentally grants the signed-in user creator rights,
+        # which legitimately allow editing it even as a family member.
+        other_creator = User(
+            email=f"policy-record-owner-{UUID(other)}@example.invalid",
+            display_name="Other record owner",
+            password_hash="test-only",
+        )
+        db.add(other_creator)
+        db.flush()
+        db.get(Person, UUID(other)).created_by = other_creator.id
         db.add(UserPersonLink(user_id=user_id, person_id=UUID(own), linked_by=user_id))
         lineage = Lineage(family_id=UUID(family_id), name="Local branch")
         db.add(lineage)
