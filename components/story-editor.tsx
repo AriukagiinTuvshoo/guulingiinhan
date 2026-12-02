@@ -10,6 +10,7 @@ import ProfilePhoto from './profile-photo';
 import SmartDateInput, { normalizeFlexibleDate } from './smart-date-input';
 import HeritageLinkPicker from './heritage-link-picker';
 import OralHistoryRecorder from './oral-history-recorder';
+import { VoiceDictateButton } from './voice-dictate-button';
 import { editHeritageText, heritageEditorText } from '../lib/heritage-links';
 import { useParams } from 'next/navigation';
 
@@ -524,6 +525,11 @@ function StoryEditorContent({ mode, familyId: requestedFamilyId = '', storyId: r
               <button type="button" onClick={() => insertText('[', '](https://example.com)', 'холбоосын нэр')}>Холбоос</button>
               <button type="button" onClick={() => insertText('\n\n---\n\n', '', '')}>Зааг</button>
               <button type="button" onClick={() => void openPhotoPicker()} aria-expanded={showPhotoPicker}>📷 Зураг</button>
+              <VoiceDictateButton
+                disabled={saving}
+                label="Дуугаар бичих"
+                onTranscript={(chunk) => setBody((prev) => (prev.trim() ? `${prev.trim()} ${chunk}` : chunk))}
+              />
             </div>
             <textarea id="story-body" ref={textareaRef} value={heritageEditorText(body)} onChange={(event) => setBody(editHeritageText(event.target.value, body))} maxLength={100000} required aria-required="true" placeholder="Энэ үйл явдал хэрхэн болсон тухай бичнэ үү…" />
             <span className="story-field-hint">{body.length.toLocaleString()} / 100,000</span>

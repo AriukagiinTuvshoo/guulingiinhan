@@ -15,6 +15,7 @@ import {
 } from '../../lib/api';
 import { ConfirmDialog } from '../../components/confirm-dialog';
 import ProfilePhoto from '../../components/profile-photo';
+import { VoiceDictateButton } from '../../components/voice-dictate-button';
 
 type TabType = 'overview' | 'timeline' | 'oral_history' | 'stories';
 
@@ -888,6 +889,15 @@ export function TreeDrawer({
 
               {bioEditing ? (
                 <form onSubmit={handleSaveBiography} className="tree-bio-form">
+                  <div style={{ marginBottom: 8 }}>
+                    <VoiceDictateButton
+                      disabled={busy}
+                      label="Дуугаар намтар бичих"
+                      onTranscript={(chunk) =>
+                        setBioDraft((prev) => (prev.trim() ? `${prev.trim()} ${chunk}` : chunk))
+                      }
+                    />
+                  </div>
                   <textarea
                     value={bioDraft}
                     onChange={(e) => setBioDraft(e.target.value)}
@@ -1112,6 +1122,15 @@ export function TreeDrawer({
               </div>
             ) : (
               <form onSubmit={handleExtractOralHistory} className="tree-oral-form">
+              <div style={{ marginBottom: 8 }}>
+                <VoiceDictateButton
+                  disabled={extracting}
+                  label="Дуугаар хууч яриа бичих"
+                  onTranscript={(chunk) =>
+                    setOralNarrative((prev) => (prev.trim() ? `${prev.trim()} ${chunk}` : chunk))
+                  }
+                />
+              </div>
               <label>
                 Аман яриа, дурсамжийн эх бичвэр:
                 <textarea

@@ -4,6 +4,7 @@ import AccountPhoto from '../../components/account-photo';
 import OnboardingQuizCard from '../../components/onboarding-quiz-card';
 import PhoneVerification from '../../components/phone-verification';
 import SmartDateInput from '../../components/smart-date-input';
+import { VoiceDictateButton } from '../../components/voice-dictate-button';
 import { MongolianOrnamentBand } from '../../components/mongolian-ornament-band';
 import { AppTheme, THEME_OPTIONS } from '../../components/theme-picker';
 
@@ -15,6 +16,7 @@ import {
   Check,
   Globe2,
   KeyRound,
+  Laptop,
   LogOut,
   Mail,
   Palette,
@@ -33,6 +35,13 @@ type Identity = {
   display_identifier: string | null;
   verified: boolean;
   created_at: string;
+};
+
+type ActiveSession = {
+  id: string;
+  created_at: string;
+  expires_at: string;
+  is_current: boolean;
 };
 
 type Notice = { kind: 'success' | 'error'; text: string };
@@ -89,6 +98,8 @@ function SettingsContent() {
   // My created relatives quick-editor state
   const [editingRelId, setEditingRelId] = useState<string | null>(null);
   const [relBusy, setRelBusy] = useState(false);
+  const [sessions, setSessions] = useState<ActiveSession[]>([]);
+  const [sessionsBusy, setSessionsBusy] = useState(false);
   const [relForm, setRelForm] = useState({
     last_name: '',
     first_name: '',
@@ -135,6 +146,58 @@ function SettingsContent() {
       ),
     [familyPeople, user?.id, user?.person_id],
   );
+
+  // Load active sessions when security tab is opened
+  useEffect(() => {
+    if (tab !== 'security' || !user?.id) return;
+    let active = true;
+    api<ActiveSession[]>('/auth/sessions')
+      .then((rows) => {
+        if (active) setSessions(Array.isArray(rows) ? rows : []);
+      })
+      .catch(() => {
+        if (active) setSessions([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [tab, user?.id]);
+
+  async function revokeSingleSession(sessionId: string) {
+    if (sessionsBusy) return;
+    setSessionsBusy(true);
+    setNotice(null);
+    try {
+      await api(`/auth/sessions/${encodeURIComponent(sessionId)}`, { method: 'DELETE' });
+      setSessions((prev) => prev.filter((s) => s.id !== sessionId));
+      setNotice({ kind: 'success', text: 'Сонгосон төхөөрөмжийн нэвтрэлтийг амжилттай гаргалаа.' });
+    } catch (cause) {
+      setNotice({ kind: 'error', text: friendlyError(cause, 'Төхөөрөмжийг гаргахад алдаа гарлаа.') });
+    } finally {
+      setSessionsBusy(false);
+    }
+  }
+
+  async function revokeAllOtherSessions() {
+    if (sessionsBusy) return;
+    setSessionsBusy(true);
+    setNotice(null);
+    try {
+      const res = await api<{ revoked_count: number }>('/auth/sessions/revoke-others', { method: 'POST' });
+      setSessions((prev) => prev.filter((s) => s.is_current));
+      setNotice({
+        kind: 'success',
+        text:
+          res.revoked_count > 0
+            ? `Бусад ${res.revoked_count} төхөөрөмжөөс амжилттай гарлаа.`
+            : 'Бусад идэвхтэй төхөөрөмж алга байна.',
+      });
+    } catch (cause) {
+      setNotice({ kind: 'error', text: friendlyError(cause, 'Бусад төхөөрөмжөөс гарахад алдаа гарлаа.') });
+    } finally {
+      setSessionsBusy(false);
+    }
+  }
 
   function startEditRelative(person: Person) {
     setEditingRelId(person.id);
@@ -644,7 +707,21 @@ function SettingsContent() {
                   </div>
 
                   <label style={{ display: 'grid', gap: 5, fontSize: 13, fontWeight: 600 }}>
-                    Товч намтар
+                    <span style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <span>Товч намтар</span>
+                      <VoiceDictateButton
+                        disabled={profileBusy}
+                        label="Дуугаар бичих"
+                        onTranscript={(chunk) =>
+                          setProfileForm((prev) => ({
+                            ...prev,
+                            short_description: prev.short_description.trim()
+                              ? `${prev.short_description.trim()} ${chunk}`
+                              : chunk,
+                          }))
+                        }
+                      />
+                    </span>
                     <textarea
                       rows={3}
                       value={profileForm.short_description}
@@ -1140,6 +1217,71 @@ function SettingsContent() {
                   setNotice({ kind: 'success', text: 'Утасны дугаар баталгаажиж хадгалагдлаа.' });
                 }}
               />
+            </article>
+
+            <article className="settings-v2-card">
+              <div className="settings-v2-row-between" style={{ marginBottom: 12, flexWrap: 'wrap', gap: 10 }}>
+                <div className="settings-v2-icon-title">
+                  <Laptop size={18} />
+                  <div>
+                    <h3>Идэвхтэй нэвтэрсэн төхөөрөмжүүд ({sessions.length})</h3>
+                    <small>Таны аккаунт руу нэвтэрсэн байгаа идэвхтэй сессүүдийг хянаж, танихгүй төхөөрөмжийг гаргах боломжтой.</small>
+                  </div>
+                </div>
+                {sessions.some((s) => !s.is_current) && (
+                  <button
+                    type="button"
+                    className="hush-chip-btn"
+                    disabled={sessionsBusy}
+                    onClick={() => void revokeAllOtherSessions()}
+                  >
+                    {sessionsBusy ? 'Гаргаж байна…' : 'Бусад бүх төхөөрөмжөөс гарах'}
+                  </button>
+                )}
+              </div>
+              {sessions.length === 0 ? (
+                <p style={{ margin: 0, fontSize: 13, color: 'var(--gt)' }}>Идэвхтэй нэвтрэлт ачаалж байна эсвэл алга байна.</p>
+              ) : (
+                <div style={{ display: 'grid', gap: 8 }}>
+                  {sessions.map((s) => (
+                    <div
+                      key={s.id}
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: 10,
+                        flexWrap: 'wrap',
+                        padding: '10px 12px',
+                        borderRadius: 12,
+                        border: s.is_current ? '1.5px solid var(--pr)' : '1px solid var(--goldl)',
+                        background: 'var(--bg)',
+                      }}
+                    >
+                      <div>
+                        <strong style={{ fontSize: 13.5, color: 'var(--hd)' }}>
+                          {s.is_current ? 'Энэ төхөөрөмж (Одоо ашиглаж буй)' : 'Өөр төхөөрөмж / Хөтөч'}
+                        </strong>
+                        <div style={{ fontSize: 12, color: 'var(--gt)', marginTop: 2 }}>
+                          Нэвтэрсэн: {new Date(s.created_at).toLocaleString('mn-MN')} · Дуусах: {new Date(s.expires_at).toLocaleDateString('mn-MN')}
+                        </div>
+                      </div>
+                      {s.is_current ? (
+                        <span className="settings-v2-badge is-ok"><Check size={13} /> Идэвхтэй</span>
+                      ) : (
+                        <button
+                          type="button"
+                          className="hush-chip-btn"
+                          disabled={sessionsBusy}
+                          onClick={() => void revokeSingleSession(s.id)}
+                        >
+                          Гаргах
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
             </article>
 
             <div className="settings-v2-two-col">

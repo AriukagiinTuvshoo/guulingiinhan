@@ -1309,6 +1309,77 @@ def me(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     return _user_output(db, user)
 
 
+class ActiveSessionOut(BaseModel):
+    id: UUID
+    created_at: datetime
+    expires_at: datetime
+    is_current: bool
+
+
+class RevokeOtherSessionsOut(BaseModel):
+    revoked_count: int
+
+
+@router.get("/sessions", response_model=list[ActiveSessionOut])
+def list_active_sessions(
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    now = datetime.now(UTC)
+    current_token = request.cookies.get(get_settings().session_cookie_name) or ""
+    current_hash = _token_hash(current_token) if current_token else ""
+    rows = db.scalars(
+        select(UserSession)
+        .where(UserSession.user_id == user.id, UserSession.expires_at > now)
+        .order_by(UserSession.created_at.desc())
+    ).all()
+    return [
+        ActiveSessionOut(
+            id=row.id,
+            created_at=row.created_at,
+            expires_at=row.expires_at,
+            is_current=bool(current_hash and row.token_hash == current_hash),
+        )
+        for row in rows
+    ]
+
+
+@router.delete("/sessions/{session_id}", status_code=status.HTTP_204_NO_CONTENT)
+def revoke_session(
+    session_id: UUID,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    row = db.scalar(
+        select(UserSession).where(UserSession.id == session_id, UserSession.user_id == user.id)
+    )
+    if not row:
+        raise HTTPException(status_code=404, detail="Нэвтрэлтийн сесс олдсонгүй.")
+    db.delete(row)
+    _audit_auth_event(db, user.id, "session.revoked", "user", user.id)
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/sessions/revoke-others", response_model=RevokeOtherSessionsOut)
+def revoke_other_sessions(
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    current_token = request.cookies.get(get_settings().session_cookie_name) or ""
+    current_hash = _token_hash(current_token) if current_token else ""
+    stmt = delete(UserSession).where(UserSession.user_id == user.id)
+    if current_hash:
+        stmt = stmt.where(UserSession.token_hash != current_hash)
+    result = db.execute(stmt)
+    revoked_count = int(result.rowcount or 0)
+    _audit_auth_event(db, user.id, "sessions.others_revoked", "user", user.id)
+    db.commit()
+    return RevokeOtherSessionsOut(revoked_count=revoked_count)
+
+
 @router.patch("/me", response_model=UserOutput)
 def update_account_profile(
     body: AccountProfileInput,
