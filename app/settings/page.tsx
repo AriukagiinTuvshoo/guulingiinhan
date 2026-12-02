@@ -24,7 +24,7 @@ import {
   UserRound,
   UsersRound,
 } from 'lucide-react';
-import { API_BASE, ApiError, api, Family, User } from '../../lib/api';
+import { API_BASE, ApiError, api, Family, Person, personName, User } from '../../lib/api';
 
 type Identity = {
   id: string;
@@ -77,6 +77,13 @@ function SettingsContent() {
   });
   const [profileLoaded, setProfileLoaded] = useState(false);
   const [profileBusy, setProfileBusy] = useState(false);
+  const [familyPeople, setFamilyPeople] = useState<Person[]>([]);
+  const [reparentMode, setReparentMode] = useState<'existing' | 'insert'>('existing');
+  const [newParentId, setNewParentId] = useState('');
+  const [insertParentLast, setInsertParentLast] = useState('');
+  const [insertParentFirst, setInsertParentFirst] = useState('');
+  const [insertParentGender, setInsertParentGender] = useState<'male' | 'female' | 'unknown'>('unknown');
+  const [reparentBusy, setReparentBusy] = useState(false);
 
   const loadSequence = useRef(0);
   const loadAbortRef = useRef<AbortController | null>(null);
@@ -117,10 +124,58 @@ function SettingsContent() {
       .catch(() => {
         if (active) setProfileLoaded(false);
       });
+    api<Person[]>(`/families/${encodeURIComponent(selectedFamily.id)}/persons`)
+      .then((rows) => {
+        if (active) setFamilyPeople(Array.isArray(rows) ? rows : []);
+      })
+      .catch(() => undefined);
     return () => {
       active = false;
     };
   }, [selectedFamily?.id, user?.person_id]);
+
+  async function saveGenerationParent(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!selectedFamily?.id || !user?.person_id || reparentBusy) return;
+    setReparentBusy(true);
+    setNotice(null);
+    try {
+      if (reparentMode === 'insert') {
+        if (!insertParentFirst.trim()) {
+          setNotice({ kind: 'error', text: 'Дунд үеийн эцэг/эхийн нэрийг оруулна уу.' });
+          setReparentBusy(false);
+          return;
+        }
+        await api(`/families/${encodeURIComponent(selectedFamily.id)}/persons/${encodeURIComponent(user.person_id)}/parent`, {
+          method: 'PUT',
+          body: JSON.stringify({
+            insert_parent_first_name: insertParentFirst.trim(),
+            insert_parent_last_name: insertParentLast.trim(),
+            insert_parent_gender: insertParentGender,
+          }),
+        });
+        setInsertParentFirst('');
+        setInsertParentLast('');
+        setNotice({ kind: 'success', text: 'Дунд үеийн эцэг/эх нэмэгдэж, таны үе автоматаар +1 үе шилжлээ!' });
+      } else {
+        if (!newParentId) {
+          setNotice({ kind: 'error', text: 'Шинэ эцэг/эхээ сонгоно уу.' });
+          setReparentBusy(false);
+          return;
+        }
+        await api(`/families/${encodeURIComponent(selectedFamily.id)}/persons/${encodeURIComponent(user.person_id)}/parent`, {
+          method: 'PUT',
+          body: JSON.stringify({ parent_id: newParentId }),
+        });
+        setNewParentId('');
+        setNotice({ kind: 'success', text: 'Эцэг/эхийн холбоо болон таны үе амжилттай шинэчлэгдлээ!' });
+      }
+    } catch (cause) {
+      setNotice({ kind: 'error', text: friendlyError(cause, 'Үе солиход алдаа гарлаа.') });
+    } finally {
+      setReparentBusy(false);
+    }
+  }
 
   async function savePersonalProfile(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -515,6 +570,88 @@ function SettingsContent() {
                   <div>
                     <button type="submit" className="dash-tree-showcase__open" disabled={profileBusy}>
                       {profileBusy ? 'Хадгалж байна…' : 'Хувийн мэдээлэл хадгалах'}
+                    </button>
+                  </div>
+                </form>
+
+                <hr style={{ border: 0, borderTop: '1px solid var(--goldl)', margin: '20px 0 16px' }} />
+                <form onSubmit={saveGenerationParent} style={{ display: 'grid', gap: 12 }}>
+                  <div>
+                    <h4 style={{ margin: '0 0 4px', fontSize: 15 }}>⬆ Удмын үе &amp; Эцэг/эх солих</h4>
+                    <small style={{ color: 'var(--gt)' }}>
+                      Хэрэв таны үе буруу байрласан бол эцэг/эхээ өөр хүн рүү шилжүүлэх эсвэл дунд үеийн дутуу эцэг/эх нэмснээр мод дээрх үе автоматаар засагдана.
+                    </small>
+                  </div>
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      className="hush-chip-btn"
+                      style={reparentMode === 'existing' ? { background: 'var(--pr)', color: 'var(--pt)', borderColor: 'var(--pr)' } : undefined}
+                      onClick={() => setReparentMode('existing')}
+                    >
+                      Өөр эцэг/эх сонгож солих
+                    </button>
+                    <button
+                      type="button"
+                      className="hush-chip-btn"
+                      style={reparentMode === 'insert' ? { background: 'var(--pr)', color: 'var(--pt)', borderColor: 'var(--pr)' } : undefined}
+                      onClick={() => setReparentMode('insert')}
+                    >
+                      + Дунд үеийн эцэг/эх нэмэх (+1 үе)
+                    </button>
+                  </div>
+
+                  {reparentMode === 'existing' ? (
+                    <label style={{ display: 'grid', gap: 5, fontSize: 13, fontWeight: 600 }}>
+                      Миний төрсөн эцэг эсвэл эх:
+                      <select
+                        value={newParentId}
+                        onChange={(e) => setNewParentId(e.target.value)}
+                        disabled={reparentBusy}
+                        style={{ minHeight: 42, padding: '8px 12px', borderRadius: 10, border: '1.5px solid var(--goldl)', background: 'var(--bg)', color: 'var(--hd)', font: 'inherit' }}
+                      >
+                        <option value="">Эцэг/эх сонгох…</option>
+                        {familyPeople
+                          .filter((p) => p.id !== user.person_id)
+                          .map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {personName(p)}
+                            </option>
+                          ))}
+                      </select>
+                    </label>
+                  ) : (
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 10 }}>
+                      <input
+                        placeholder="Дунд үеийн эцэг/эхийн овог"
+                        value={insertParentLast}
+                        onChange={(e) => setInsertParentLast(e.target.value)}
+                        disabled={reparentBusy}
+                        style={{ minHeight: 42, padding: '8px 12px', borderRadius: 10, border: '1.5px solid var(--goldl)', background: 'var(--bg)', color: 'var(--hd)', font: 'inherit' }}
+                      />
+                      <input
+                        required
+                        placeholder="Дунд үеийн эцэг/эхийн нэр *"
+                        value={insertParentFirst}
+                        onChange={(e) => setInsertParentFirst(e.target.value)}
+                        disabled={reparentBusy}
+                        style={{ minHeight: 42, padding: '8px 12px', borderRadius: 10, border: '1.5px solid var(--goldl)', background: 'var(--bg)', color: 'var(--hd)', font: 'inherit' }}
+                      />
+                      <select
+                        value={insertParentGender}
+                        onChange={(e) => setInsertParentGender(e.target.value as 'male' | 'female' | 'unknown')}
+                        disabled={reparentBusy}
+                        style={{ minHeight: 42, padding: '8px 12px', borderRadius: 10, border: '1.5px solid var(--goldl)', background: 'var(--bg)', color: 'var(--hd)', font: 'inherit' }}
+                      >
+                        <option value="male">Эрэгтэй</option>
+                        <option value="female">Эмэгтэй</option>
+                        <option value="unknown">Тодорхойгүй</option>
+                      </select>
+                    </div>
+                  )}
+                  <div>
+                    <button type="submit" className="hush-chip-btn" disabled={reparentBusy}>
+                      {reparentBusy ? 'Шинэчилж байна…' : 'Үе болон эцэг/эхийн холбоо хадгалах'}
                     </button>
                   </div>
                 </form>

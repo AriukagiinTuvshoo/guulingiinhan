@@ -112,6 +112,12 @@ export function TreeDrawer({
   } | null>(null);
   const [editingRelatives, setEditingRelatives] = useState(false);
   const [confirmDeletePerson, setConfirmDeletePerson] = useState(false);
+  const [showReparent, setShowReparent] = useState(false);
+  const [reparentMode, setReparentMode] = useState<'existing' | 'insert'>('existing');
+  const [newParentId, setNewParentId] = useState('');
+  const [insertParentLast, setInsertParentLast] = useState('');
+  const [insertParentFirst, setInsertParentFirst] = useState('');
+  const [insertParentGender, setInsertParentGender] = useState<'male' | 'female' | 'unknown'>('unknown');
 
   // Life event add form
   const [showAddEvent, setShowAddEvent] = useState(false);
@@ -143,6 +149,10 @@ export function TreeDrawer({
     setShowAddEvent(false);
     setExtractedResult(null);
     setEditingRelatives(false);
+    setShowReparent(false);
+    setNewParentId('');
+    setInsertParentLast('');
+    setInsertParentFirst('');
 
     async function loadData() {
       try {
@@ -318,6 +328,54 @@ export function TreeDrawer({
     }
   }
 
+  const canEditThisPerson = Boolean(canEdit || person?.can_edit || profile?.can_edit || profile?.can_edit_profile);
+
+  async function handleReparent(e: React.FormEvent) {
+    e.preventDefault();
+    if (!familyId || !personId || busy) return;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      if (reparentMode === 'insert') {
+        if (!insertParentFirst.trim()) {
+          setError('Дунд үеийн эцэг/эхийн нэрийг оруулна уу.');
+          setBusy(false);
+          return;
+        }
+        await api(`/families/${familyId}/persons/${personId}/parent`, {
+          method: 'PUT',
+          body: JSON.stringify({
+            insert_parent_first_name: insertParentFirst.trim(),
+            insert_parent_last_name: insertParentLast.trim(),
+            insert_parent_gender: insertParentGender,
+          }),
+        });
+        setShowReparent(false);
+        setInsertParentFirst('');
+        setInsertParentLast('');
+        await onRefreshTree('Дунд үеийн эцэг/эх нэмэгдэж, үе автоматаар шинэчлэгдлээ.');
+      } else {
+        if (!newParentId) {
+          setError('Шинэ эцэг/эхээ сонгоно уу.');
+          setBusy(false);
+          return;
+        }
+        await api(`/families/${familyId}/persons/${personId}/parent`, {
+          method: 'PUT',
+          body: JSON.stringify({ parent_id: newParentId }),
+        });
+        setShowReparent(false);
+        setNewParentId('');
+        await onRefreshTree('Эцэг/эхийн холбоо болон үе амжилттай шинэчлэгдлээ.');
+      }
+    } catch (err) {
+      setError(err instanceof ApiError ? err.validationMessage || err.message : 'Үе солиход алдаа гарлаа.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   if (!person) {
     return (
       <aside className="tree-drawer tree-drawer--empty" aria-label="Сонгосон хүний мэдээлэл">
@@ -455,6 +513,16 @@ export function TreeDrawer({
         >
           🔗 Профайл →
         </Link>
+        {canEditThisPerson && (
+          <button
+            type="button"
+            className="tree-action-pill"
+            onClick={() => setShowReparent((v) => !v)}
+            title="Энэ хүний эцэг/эхийг солих эсвэл дунд үе нэмж үеийг шилжүүлэх"
+          >
+            ⬆ Үе / Эцэг эх солих
+          </button>
+        )}
         {canEdit && (
           <button
             type="button"
@@ -470,6 +538,115 @@ export function TreeDrawer({
       {/* Status Notifications */}
       {error && <div className="tree-drawer-alert is-error" role="alert">{error}</div>}
       {notice && <div className="tree-drawer-alert is-success" role="status">{notice}</div>}
+
+      {showReparent && canEditThisPerson && (
+        <form
+          onSubmit={handleReparent}
+          style={{
+            margin: '10px 14px',
+            padding: 12,
+            borderRadius: 12,
+            background: 'var(--bg, #f7f2e7)',
+            border: '1.5px solid var(--goldl, #d4bc84)',
+            display: 'grid',
+            gap: 10,
+            fontSize: 12.5,
+          }}
+        >
+          <strong style={{ color: 'var(--hd)' }}>⬆ Үе шилжүүлэх / Эцэг эх солих</strong>
+          <p style={{ margin: 0, color: 'var(--gt)', fontSize: 12 }}>
+            Үеийн дугаар нь эцэг/эхийн холбоосоор автоматаар тооцогддог. Доорх 2 аргаас сонгоно уу:
+          </p>
+          <div style={{ display: 'flex', gap: 6 }}>
+            <button
+              type="button"
+              onClick={() => setReparentMode('existing')}
+              style={{
+                flex: 1,
+                padding: '6px 8px',
+                borderRadius: 8,
+                border: '1px solid var(--goldl)',
+                background: reparentMode === 'existing' ? 'var(--pr)' : 'var(--card)',
+                color: reparentMode === 'existing' ? 'var(--pt)' : 'var(--hd)',
+                fontWeight: 700,
+                fontSize: 11.5,
+                cursor: 'pointer',
+              }}
+            >
+              Өөр эцэг/эх сонгох
+            </button>
+            <button
+              type="button"
+              onClick={() => setReparentMode('insert')}
+              style={{
+                flex: 1,
+                padding: '6px 8px',
+                borderRadius: 8,
+                border: '1px solid var(--goldl)',
+                background: reparentMode === 'insert' ? 'var(--pr)' : 'var(--card)',
+                color: reparentMode === 'insert' ? 'var(--pt)' : 'var(--hd)',
+                fontWeight: 700,
+                fontSize: 11.5,
+                cursor: 'pointer',
+              }}
+            >
+              + Дунд үе нэмэх (+1 үе)
+            </button>
+          </div>
+          {reparentMode === 'existing' ? (
+            <label style={{ display: 'grid', gap: 4 }}>
+              Шинэ эцэг/эх сонгох:
+              <select
+                value={newParentId}
+                onChange={(e) => setNewParentId(e.target.value)}
+                style={{ minHeight: 36, padding: '6px 10px', borderRadius: 8, border: '1px solid var(--goldl)', background: 'var(--card)', color: 'var(--hd)' }}
+              >
+                <option value="">Эцэг/эх сонгох…</option>
+                {allPersons
+                  .filter((p) => p.id !== person.id)
+                  .map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {personName(p)}
+                    </option>
+                  ))}
+              </select>
+            </label>
+          ) : (
+            <div style={{ display: 'grid', gap: 8 }}>
+              <input
+                placeholder="Дунд үеийн эцэг/эхийн овог"
+                value={insertParentLast}
+                onChange={(e) => setInsertParentLast(e.target.value)}
+                style={{ minHeight: 34, padding: '6px 10px', borderRadius: 8, border: '1px solid var(--goldl)', background: 'var(--card)', color: 'var(--hd)' }}
+              />
+              <input
+                required
+                placeholder="Дунд үеийн эцэг/эхийн нэр *"
+                value={insertParentFirst}
+                onChange={(e) => setInsertParentFirst(e.target.value)}
+                style={{ minHeight: 34, padding: '6px 10px', borderRadius: 8, border: '1px solid var(--goldl)', background: 'var(--card)', color: 'var(--hd)' }}
+              />
+              <select
+                value={insertParentGender}
+                onChange={(e) => setInsertParentGender(e.target.value as 'male' | 'female' | 'unknown')}
+                style={{ minHeight: 34, padding: '6px 10px', borderRadius: 8, border: '1px solid var(--goldl)', background: 'var(--card)', color: 'var(--hd)' }}
+              >
+                <option value="male">Эрэгтэй</option>
+                <option value="female">Эмэгтэй</option>
+                <option value="unknown">Тодорхойгүй</option>
+              </select>
+            </div>
+          )}
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button type="submit" disabled={busy} className="tree-action-pill is-kinship">
+              {busy ? 'Хадгалж байна…' : 'Хадгалж үе шинэчлэх'}
+            </button>
+            <button type="button" className="tree-action-pill" onClick={() => setShowReparent(false)}>
+              Болих
+            </button>
+          </div>
+        </form>
+      )}
 
       {/* Tab Navigation */}
       <nav className="tree-drawer-tabs" aria-label="Мэдээллийн төрөл">

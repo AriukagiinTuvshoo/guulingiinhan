@@ -914,7 +914,7 @@ def _audit(
 
 def _can_edit_person(db: Session, family_id: UUID, person: Person, user: User) -> bool:
     member, _ = _member(db, family_id, user)
-    if member.role in {"owner", "editor"}:
+    if member.role in {"owner", "editor"} or person.created_by == user.id:
         return True
     return (
         db.scalar(
@@ -1604,7 +1604,7 @@ def _can_edit_person_profile(db: Session, family_id: UUID, person: Person, user:
     ) is not None
     if person_is_minor(person):
         return has_guardian_scope(db, user.id, family_id, person.id, "edit_profile")
-    return (member is not None and member.role in {"owner", "editor"}) or linked
+    return (member is not None and member.role in {"owner", "editor"}) or linked or person.created_by == user.id
 
 
 def _person_profile_output(db: Session, family_id: UUID, person: Person, user: User) -> PersonProfileOut:
@@ -2363,6 +2363,123 @@ def update_parent_child(
         "child_id": edge.child_id,
         "relationship_type": edge.relationship_type,
     }
+
+
+class PersonReparentInput(BaseModel):
+    parent_id: UUID | None = None
+    insert_parent_first_name: str | None = Field(default=None, max_length=120)
+    insert_parent_last_name: str = Field(default="", max_length=120)
+    insert_parent_gender: str = Field(default="unknown", pattern="^(male|female|unknown|other)$")
+
+
+@router.put("/{family_id}/persons/{person_id}/parent")
+def set_person_parent(
+    family_id: UUID,
+    person_id: UUID,
+    body: PersonReparentInput,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Re-parent a person (or insert a missing intermediate parent) to adjust their generation."""
+    db.execute(select(Family.id).where(Family.id == family_id).with_for_update())
+    person = _person_in_family(db, family_id, person_id)
+    _assert_person_visible(db, person, user)
+    if not _can_edit_person(db, family_id, person, user):
+        raise HTTPException(status_code=403, detail="Энэ хүний үе болон эцэг/эхийн холбоог өөрчлөх эрхгүй.")
+
+    family_pids = set(
+        db.scalars(select(FamilyPerson.person_id).where(FamilyPerson.family_id == family_id)).all()
+    )
+    existing_edges = db.scalars(
+        select(ParentChildRelationship).where(
+            ParentChildRelationship.child_id == person.id,
+            ParentChildRelationship.parent_id.in_(family_pids),
+        )
+    ).all()
+
+    # Mode B: Insert a new intermediate parent between current parent(s) and this person
+    if body.insert_parent_first_name and body.insert_parent_first_name.strip():
+        fn = body.insert_parent_first_name.strip()
+        ln = (body.insert_parent_last_name or "").strip()
+        new_parent = Person(
+            id=uuid4(),
+            first_name=fn,
+            last_name=ln,
+            gender=body.insert_parent_gender,
+            is_alive=True,
+            visibility="family",
+            search_first_name=normalize_search_name(fn),
+            search_last_name=normalize_search_name(ln),
+            created_by=user.id,
+        )
+        db.add(new_parent)
+        db.flush()
+        db.add(FamilyPerson(id=uuid4(), family_id=family_id, person_id=new_parent.id, added_by=user.id))
+        old_parent_ids = [e.parent_id for e in existing_edges]
+        for e in existing_edges:
+            db.delete(e)
+        db.flush()
+        for old_pid in old_parent_ids:
+            db.add(
+                ParentChildRelationship(
+                    id=uuid4(),
+                    parent_id=old_pid,
+                    child_id=new_parent.id,
+                    relationship_type="biological",
+                    created_by=user.id,
+                )
+            )
+        db.add(
+            ParentChildRelationship(
+                id=uuid4(),
+                parent_id=new_parent.id,
+                child_id=person.id,
+                relationship_type="biological",
+                created_by=user.id,
+            )
+        )
+        _audit(db, user, family_id, "relationship.parent_child.created", "person", person.id)
+        db.commit()
+        return {"status": "ok", "new_parent_id": str(new_parent.id)}
+
+    # Mode A: Re-link directly under a chosen existing parent
+    if body.parent_id is None:
+        raise HTTPException(status_code=422, detail="Шинэ эцэг/эхээ сонгоно уу.")
+    if body.parent_id == person.id:
+        raise HTTPException(status_code=422, detail="Өөрийгөө эцэг/эхээр сонгож болохгүй.")
+    target_parent = _person_in_family(db, family_id, body.parent_id)
+    _assert_person_visible(db, target_parent, user)
+
+    # Prevent ancestor-descendant cycle
+    descendants: set[UUID] = {person.id}
+    queue = [person.id]
+    while queue:
+        cur = queue.pop()
+        children = db.scalars(
+            select(ParentChildRelationship.child_id).where(ParentChildRelationship.parent_id == cur)
+        ).all()
+        for cid in children:
+            if cid not in descendants:
+                descendants.add(cid)
+                queue.append(cid)
+    if target_parent.id in descendants:
+        raise HTTPException(status_code=422, detail="Өөрийн үр хүүхдийг эцэг/эхээр сонгож болохгүй.")
+
+    for e in existing_edges:
+        db.delete(e)
+    db.flush()
+    db.add(
+        ParentChildRelationship(
+            id=uuid4(),
+            parent_id=target_parent.id,
+            child_id=person.id,
+            relationship_type="biological",
+            created_by=user.id,
+        )
+    )
+    _audit(db, user, family_id, "relationship.parent_child.created", "person", person.id)
+    db.commit()
+    return {"status": "ok", "parent_id": str(target_parent.id)}
 
 
 @router.delete("/{family_id}/relationships/parent-child/{relationship_id}", status_code=204)
