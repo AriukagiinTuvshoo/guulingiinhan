@@ -37,14 +37,33 @@ from app.families import _audit
 from app.models import (
     AdminBootstrap,
     AdminGrant,
+    ArchivePerson,
     AuditLog,
+    Biography,
     Family,
+    FamilyClanLink,
     FamilyMember,
     FamilyPerson,
+    FamilyTrashRecord,
+    LifeEvent,
     LoginIdentity,
+    Marriage,
+    MemoryPersonTag,
+    ParentChildRelationship,
     PasswordResetToken,
     Person,
+    PersonGuardianship,
+    PersonLineageAssignment,
+    PersonLinkRequest,
+    PhotoPersonTag,
+    RootConnection,
+    SharedAncestry,
+    SharedAncestryPerson,
+    SharedAncestryRelationship,
+    SharedAncestryRequest,
     Story,
+    StoryPerson,
+    TreeJoinRequest,
     User,
     UserPersonLink,
     UserSession,
@@ -805,3 +824,404 @@ def archive_test_family(
                     action="admin.family_archived", target_type="family", target_id=family.id))
     db.commit()
     return Response(status_code=204)
+
+
+class MergePersonsIn(BaseModel):
+    primary_person_id: UUID
+    duplicate_person_id: UUID
+
+
+class MergePersonsOut(BaseModel):
+    merged: bool = True
+    primary_person_id: UUID
+    duplicate_person_id: UUID
+    moved_relationships: int = 0
+    moved_marriages: int = 0
+    moved_events: int = 0
+    moved_tags: int = 0
+
+
+@router.post("/families/{family_id}/persons/merge", response_model=MergePersonsOut)
+def merge_duplicate_persons(
+    family_id: UUID,
+    body: MergePersonsIn,
+    current: tuple[User, AdminRole] = Depends(require_super_admin),
+    db: Session = Depends(get_db),
+):
+    """Merge duplicate_person_id into primary_person_id without losing relationships or memories."""
+    actor = current[0]
+    if body.primary_person_id == body.duplicate_person_id:
+        raise HTTPException(status_code=422, detail="Ижил хүнийг өөртэй нь нэгтгэх боломжгүй.")
+
+    family = db.get(Family, family_id)
+    if not family:
+        raise HTTPException(status_code=404, detail="Гэр бүл олдсонгүй.")
+
+    primary = db.get(Person, body.primary_person_id)
+    dup = db.get(Person, body.duplicate_person_id)
+    if not primary or not dup:
+        raise HTTPException(status_code=404, detail="Нэгтгэх хүн олдсонгүй.")
+
+    p_in_fam = db.scalar(
+        select(FamilyPerson.id).where(FamilyPerson.family_id == family_id, FamilyPerson.person_id == primary.id)
+    )
+    d_in_fam = db.scalar(
+        select(FamilyPerson.id).where(FamilyPerson.family_id == family_id, FamilyPerson.person_id == dup.id)
+    )
+    if not p_in_fam or not d_in_fam:
+        raise HTTPException(status_code=404, detail="Хоёр хүн хоёулаа тухайн гэр бүлд бүртгэлтэй байх ёстой.")
+
+    # 1. Fill missing profile fields on primary from duplicate
+    for field in (
+        "last_name",
+        "middle_name",
+        "nickname",
+        "birth_date",
+        "birth_date_note",
+        "birth_place",
+        "death_date",
+        "death_place",
+        "death_cause",
+        "profile_photo_key",
+        "profile_photo_url",
+        "short_description",
+    ):
+        if not getattr(primary, field) and getattr(dup, field):
+            setattr(primary, field, getattr(dup, field))
+    if primary.gender == "unknown" and dup.gender != "unknown":
+        primary.gender = dup.gender
+    if primary.is_alive and not dup.is_alive and dup.death_date:
+        primary.is_alive = False
+
+    # 2. Re-point ParentChildRelationship (deduplicating & skipping self-loops)
+    moved_relationships = 0
+    existing_pc = set(
+        db.execute(select(ParentChildRelationship.parent_id, ParentChildRelationship.child_id)).all()
+    )
+    dup_pc_rows = db.scalars(
+        select(ParentChildRelationship).where(
+            or_(ParentChildRelationship.parent_id == dup.id, ParentChildRelationship.child_id == dup.id)
+        )
+    ).all()
+    for rel in dup_pc_rows:
+        new_parent = primary.id if rel.parent_id == dup.id else rel.parent_id
+        new_child = primary.id if rel.child_id == dup.id else rel.child_id
+        if new_parent == new_child or (new_parent, new_child) in existing_pc:
+            db.delete(rel)
+        else:
+            rel.parent_id = new_parent
+            rel.child_id = new_child
+            existing_pc.add((new_parent, new_child))
+            moved_relationships += 1
+
+    # 3. Re-point Marriage (deduplicating & skipping self-marriage)
+    moved_marriages = 0
+    existing_marriages = {
+        tuple(sorted((str(p1), str(p2))))
+        for p1, p2 in db.execute(select(Marriage.person_1_id, Marriage.person_2_id)).all()
+    }
+    dup_marriages = db.scalars(
+        select(Marriage).where(or_(Marriage.person_1_id == dup.id, Marriage.person_2_id == dup.id))
+    ).all()
+    for m in dup_marriages:
+        p1 = primary.id if m.person_1_id == dup.id else m.person_1_id
+        p2 = primary.id if m.person_2_id == dup.id else m.person_2_id
+        pair_key = tuple(sorted((str(p1), str(p2))))
+        if p1 == p2 or pair_key in existing_marriages:
+            db.delete(m)
+        else:
+            ordered_p1, ordered_p2 = (p1, p2) if str(p1) < str(p2) else (p2, p1)
+            m.person_1_id = ordered_p1
+            m.person_2_id = ordered_p2
+            existing_marriages.add(pair_key)
+            moved_marriages += 1
+
+    # 4. Biography merge
+    primary_bio = db.scalar(select(Biography).where(Biography.person_id == primary.id))
+    dup_bio = db.scalar(select(Biography).where(Biography.person_id == dup.id))
+    if dup_bio:
+        if primary_bio:
+            if dup_bio.body and dup_bio.body.strip() and dup_bio.body.strip() not in (primary_bio.body or ""):
+                primary_bio.body = ((primary_bio.body or "").strip() + "\n\n" + dup_bio.body.strip()).strip()
+            db.delete(dup_bio)
+        else:
+            dup_bio.person_id = primary.id
+
+    # 5. Life events
+    dup_events = db.scalars(select(LifeEvent).where(LifeEvent.person_id == dup.id)).all()
+    moved_events = len(dup_events)
+    for ev in dup_events:
+        ev.person_id = primary.id
+
+    # 6. Tags (Memory, Photo, Story, Archive)
+    moved_tags = 0
+    for tag_model, parent_col in (
+        (MemoryPersonTag, "memory_id"),
+        (PhotoPersonTag, "photo_id"),
+        (StoryPerson, "story_id"),
+        (ArchivePerson, "archive_id"),
+    ):
+        existing_parent_ids = set(
+            db.scalars(select(getattr(tag_model, parent_col)).where(tag_model.person_id == primary.id)).all()
+        )
+        dup_tags = db.scalars(select(tag_model).where(tag_model.person_id == dup.id)).all()
+        for tag in dup_tags:
+            pid = getattr(tag, parent_col)
+            if pid in existing_parent_ids:
+                db.delete(tag)
+            else:
+                tag.person_id = primary.id
+                existing_parent_ids.add(pid)
+                moved_tags += 1
+
+    # 7. UserPersonLink (preserve primary's link if present; otherwise transfer dup's link)
+    primary_upl = db.scalar(select(UserPersonLink).where(UserPersonLink.person_id == primary.id))
+    dup_upl = db.scalar(select(UserPersonLink).where(UserPersonLink.person_id == dup.id))
+    if dup_upl:
+        if primary_upl:
+            db.delete(dup_upl)
+        else:
+            dup_upl.person_id = primary.id
+
+    # 8. Family root / featured / SharedAncestry / Lineage / ClanLinks / Requests / Guardianships
+    for fam in db.scalars(select(Family).where(or_(Family.root_person_id == dup.id, Family.featured_person_id == dup.id))).all():
+        if fam.root_person_id == dup.id:
+            fam.root_person_id = primary.id
+        if fam.featured_person_id == dup.id:
+            fam.featured_person_id = primary.id
+
+    for sa in db.scalars(select(SharedAncestry).where(SharedAncestry.root_person_id == dup.id)).all():
+        sa.root_person_id = primary.id
+
+    dup_sap = db.scalar(select(SharedAncestryPerson).where(SharedAncestryPerson.person_id == dup.id))
+    if dup_sap:
+        primary_sap = db.scalar(select(SharedAncestryPerson).where(SharedAncestryPerson.person_id == primary.id))
+        if primary_sap:
+            db.delete(dup_sap)
+        else:
+            dup_sap.person_id = primary.id
+
+    existing_sar = set(
+        db.execute(select(SharedAncestryRelationship.parent_id, SharedAncestryRelationship.child_id)).all()
+    )
+    for sar in db.scalars(
+        select(SharedAncestryRelationship).where(
+            or_(SharedAncestryRelationship.parent_id == dup.id, SharedAncestryRelationship.child_id == dup.id)
+        )
+    ).all():
+        np = primary.id if sar.parent_id == dup.id else sar.parent_id
+        nc = primary.id if sar.child_id == dup.id else sar.child_id
+        if np == nc or (np, nc) in existing_sar:
+            db.delete(sar)
+        else:
+            sar.parent_id = np
+            sar.child_id = nc
+            existing_sar.add((np, nc))
+
+    for rc in db.scalars(select(RootConnection).where(or_(RootConnection.person_id == dup.id, RootConnection.target_person_id == dup.id))).all():
+        if rc.person_id == dup.id:
+            rc.person_id = primary.id
+        if rc.target_person_id == dup.id:
+            rc.target_person_id = primary.id
+
+    for req in db.scalars(select(SharedAncestryRequest).where(or_(SharedAncestryRequest.person_id == dup.id, SharedAncestryRequest.target_person_id == dup.id))).all():
+        if req.person_id == dup.id:
+            req.person_id = primary.id
+        if req.target_person_id == dup.id:
+            req.target_person_id = primary.id
+
+    for fcl in db.scalars(select(FamilyClanLink).where(or_(FamilyClanLink.household_person_id == dup.id, FamilyClanLink.clan_anchor_person_id == dup.id))).all():
+        if fcl.household_person_id == dup.id:
+            fcl.household_person_id = primary.id
+        if fcl.clan_anchor_person_id == dup.id:
+            fcl.clan_anchor_person_id = primary.id
+
+    for tjr in db.scalars(
+        select(TreeJoinRequest).where(
+            or_(
+                TreeJoinRequest.father_person_id == dup.id,
+                TreeJoinRequest.mother_person_id == dup.id,
+                TreeJoinRequest.created_person_id == dup.id,
+            )
+        )
+    ).all():
+        if tjr.father_person_id == dup.id:
+            tjr.father_person_id = primary.id
+        if tjr.mother_person_id == dup.id:
+            tjr.mother_person_id = primary.id
+        if tjr.created_person_id == dup.id:
+            tjr.created_person_id = primary.id
+
+    # Clean up remaining duplicate-only association rows before deleting dup Person
+    db.execute(delete(PersonLineageAssignment).where(PersonLineageAssignment.person_id == dup.id))
+    db.execute(delete(PersonLinkRequest).where(PersonLinkRequest.person_id == dup.id))
+    db.execute(delete(PersonGuardianship).where(PersonGuardianship.person_id == dup.id))
+    db.execute(delete(FamilyTrashRecord).where(FamilyTrashRecord.person_id == dup.id))
+    db.execute(delete(FamilyPerson).where(FamilyPerson.person_id == dup.id))
+    db.flush()
+    db.delete(dup)
+
+    db.add(
+        AuditLog(
+            id=uuid4(),
+            family_id=family_id,
+            actor_id=actor.id,
+            action="admin.person_merged",
+            target_type="person",
+            target_id=primary.id,
+        )
+    )
+    db.commit()
+    return MergePersonsOut(
+        merged=True,
+        primary_person_id=primary.id,
+        duplicate_person_id=body.duplicate_person_id,
+        moved_relationships=moved_relationships,
+        moved_marriages=moved_marriages,
+        moved_events=moved_events,
+        moved_tags=moved_tags,
+    )
+
+
+@router.get("/families/{family_id}/export/json")
+def export_family_backup_json(
+    family_id: UUID,
+    current: tuple[User, AdminRole] = Depends(require_super_admin),
+    db: Session = Depends(get_db),
+):
+    """Export a complete JSON backup snapshot of a family workspace for SUPER_ADMIN."""
+    actor = current[0]
+    family = db.get(Family, family_id)
+    if not family:
+        raise HTTPException(status_code=404, detail="Гэр бүл олдсонгүй.")
+
+    person_ids = list(
+        db.scalars(select(FamilyPerson.person_id).where(FamilyPerson.family_id == family_id)).all()
+    )
+    persons = (
+        db.scalars(select(Person).where(Person.id.in_(person_ids)).order_by(Person.created_at.asc())).all()
+        if person_ids
+        else []
+    )
+    relationships = (
+        db.scalars(
+            select(ParentChildRelationship).where(
+                ParentChildRelationship.parent_id.in_(person_ids),
+                ParentChildRelationship.child_id.in_(person_ids),
+            )
+        ).all()
+        if person_ids
+        else []
+    )
+    marriages = (
+        db.scalars(
+            select(Marriage).where(
+                Marriage.person_1_id.in_(person_ids),
+                Marriage.person_2_id.in_(person_ids),
+            )
+        ).all()
+        if person_ids
+        else []
+    )
+    biographies = (
+        db.scalars(select(Biography).where(Biography.person_id.in_(person_ids))).all()
+        if person_ids
+        else []
+    )
+    life_events = (
+        db.scalars(select(LifeEvent).where(LifeEvent.person_id.in_(person_ids))).all()
+        if person_ids
+        else []
+    )
+    members = db.execute(
+        select(FamilyMember, User)
+        .join(User, User.id == FamilyMember.user_id)
+        .where(FamilyMember.family_id == family_id)
+    ).all()
+
+    db.add(
+        AuditLog(
+            id=uuid4(),
+            family_id=family_id,
+            actor_id=actor.id,
+            action="admin.family_exported",
+            target_type="family",
+            target_id=family_id,
+        )
+    )
+    db.commit()
+
+    return {
+        "schema_version": "1.0",
+        "exported_at": datetime.now(UTC).isoformat(),
+        "family": {
+            "id": str(family.id),
+            "name": family.name,
+            "description": family.description,
+            "root_person_id": str(family.root_person_id) if family.root_person_id else None,
+            "created_at": family.created_at.isoformat() if family.created_at else None,
+        },
+        "persons": [
+            {
+                "id": str(p.id),
+                "first_name": p.first_name,
+                "last_name": p.last_name,
+                "middle_name": p.middle_name,
+                "nickname": p.nickname,
+                "gender": p.gender,
+                "birth_date": p.birth_date.isoformat() if p.birth_date else None,
+                "birth_place": p.birth_place,
+                "is_alive": p.is_alive,
+                "death_date": p.death_date.isoformat() if p.death_date else None,
+                "death_place": p.death_place,
+                "short_description": p.short_description,
+                "visibility": p.visibility,
+                "created_at": p.created_at.isoformat() if p.created_at else None,
+            }
+            for p in persons
+        ],
+        "parent_child_relationships": [
+            {
+                "id": str(r.id),
+                "parent_id": str(r.parent_id),
+                "child_id": str(r.child_id),
+                "relationship_type": r.relationship_type,
+            }
+            for r in relationships
+        ],
+        "marriages": [
+            {
+                "id": str(m.id),
+                "person_1_id": str(m.person_1_id),
+                "person_2_id": str(m.person_2_id),
+                "status": m.status,
+                "start_date": m.start_date.isoformat() if m.start_date else None,
+                "end_date": m.end_date.isoformat() if m.end_date else None,
+            }
+            for m in marriages
+        ],
+        "biographies": [
+            {"person_id": str(b.person_id), "body": b.body}
+            for b in biographies
+        ],
+        "life_events": [
+            {
+                "id": str(ev.id),
+                "person_id": str(ev.person_id),
+                "title": ev.title,
+                "description": ev.description,
+                "event_date": ev.event_date.isoformat() if ev.event_date else None,
+                "location": ev.location,
+            }
+            for ev in life_events
+        ],
+        "members": [
+            {
+                "user_id": str(u.id),
+                "display_name": u.display_name,
+                "email": u.email,
+                "role": fm.role,
+            }
+            for fm, u in members
+        ],
+    }

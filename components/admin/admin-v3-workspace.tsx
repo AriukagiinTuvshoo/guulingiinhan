@@ -8,7 +8,9 @@ import {
   ArrowLeft,
   Camera,
   Check,
+  Download,
   FileText,
+  GitMerge,
   LayoutDashboard,
   Link2,
   Plus,
@@ -18,6 +20,8 @@ import {
   Users,
 } from 'lucide-react';
 import { ApiError, api, Family, Person, personName, TreeData } from '../../lib/api';
+import { findDuplicatePeople } from '../../lib/duplicates';
+import { exportToGedcom, type GedcomMarriage, type GedcomParentChild, type GedcomPerson } from '../../lib/gedcom';
 import { announcePhotoChange, IMAGE_ACCEPT, prepareImageUpload } from '../../lib/image-upload';
 import ProfilePhoto from '../profile-photo';
 import AdminAnnouncements from '../admin-announcements';
@@ -202,6 +206,8 @@ const AUDIT_ACTION_LABELS: Record<string, string> = {
   'admin.family_archived': 'Гэр бүлийн орчин устгасан',
   'admin.user_blocked': 'Аккаунт хаасан (Ban)',
   'admin.user_activated': 'Аккаунт сэргээсэн',
+  'admin.person_merged': 'Давхардсан хүн нэгтгэсэн',
+  'admin.family_exported': 'Бүрэн нөөцлөлт татсан',
 };
 
 const AUDIT_TARGET_LABELS: Record<string, string> = {
@@ -299,6 +305,13 @@ export default function AdminV3Workspace() {
   const [linkingPerson, setLinkingPerson] = useState<Person | null>(null);
   const [linkTargetIds, setLinkTargetIds] = useState<string[]>([]);
   const [linkRelation, setLinkRelation] = useState<'parent_of' | 'child_of' | 'spouse_of'>('parent_of');
+
+  // Package C: Duplicate Person Detection & Merge + Full Backup Export
+  const [showDuplicatePanel, setShowDuplicatePanel] = useState(false);
+  const [dupMergeBusy, setDupMergeBusy] = useState(false);
+  const [manualPrimaryId, setManualPrimaryId] = useState('');
+  const [manualDupId, setManualDupId] = useState('');
+  const [backupBusy, setBackupBusy] = useState<'json' | 'gedcom' | null>(null);
   const [alsoLinkSpouse, setAlsoLinkSpouse] = useState(true);
   const [adminInsertParentLast, setAdminInsertParentLast] = useState('');
   const [adminInsertParentFirst, setAdminInsertParentFirst] = useState('');
@@ -536,6 +549,11 @@ export default function AdminV3Workspace() {
 
   const incompletePeople = useMemo(
     () => activePeople.filter((p) => completenessScore(p) < 80),
+    [activePeople],
+  );
+
+  const duplicateCandidates = useMemo(
+    () => findDuplicatePeople(activePeople),
     [activePeople],
   );
 
@@ -1183,6 +1201,97 @@ export default function AdminV3Workspace() {
     }
   }
 
+  async function handleMergeDuplicatePersons(primaryId: string, duplicateId: string) {
+    if (!familyId || !primaryId || !duplicateId || dupMergeBusy) return;
+    if (primaryId === duplicateId) {
+      setError('Ижил хүнийг өөртэй нь нэгтгэх боломжгүй.');
+      return;
+    }
+    const primaryObj = people.find((p) => p.id === primaryId);
+    const dupObj = people.find((p) => p.id === duplicateId);
+    const ok = window.confirm(
+      `«${dupObj ? personName(dupObj) : 'Давхардал'}»-ийн бүх холбоос, гэрлэлт, намтар, дурсамжийг «${primaryObj ? personName(primaryObj) : 'Үндсэн хүн'}» рүү шилжүүлж давхардлыг устгах уу?`,
+    );
+    if (!ok) return;
+    setDupMergeBusy(true);
+    setError('');
+    try {
+      const res = await api<{
+        merged: boolean;
+        moved_relationships: number;
+        moved_marriages: number;
+        moved_events: number;
+        moved_tags: number;
+      }>(`/admin/families/${encodeURIComponent(familyId)}/persons/merge`, {
+        method: 'POST',
+        body: JSON.stringify({
+          primary_person_id: primaryId,
+          duplicate_person_id: duplicateId,
+        }),
+      });
+      setManualPrimaryId('');
+      setManualDupId('');
+      await refreshFamilyData(familyId);
+      if (adminIdentity) await refreshGlobalAdminData(adminIdentity.role);
+      showToast(
+        `Давхардсан хүн амжилттай нэгтгэгдлээ! (${res.moved_relationships} холбоос, ${res.moved_marriages} гэрлэлт, ${res.moved_events} үйл явдал шилжлээ)`,
+      );
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.validationMessage || cause.message : 'Давхардсан хүн нэгтгэхэд алдаа гарлаа.');
+    } finally {
+      setDupMergeBusy(false);
+    }
+  }
+
+  async function handleDownloadBackup(format: 'json' | 'gedcom') {
+    if (!familyId || backupBusy) return;
+    setBackupBusy(format);
+    setError('');
+    try {
+      const backup = await api<{
+        schema_version: string;
+        exported_at: string;
+        family: { id: string; name: string; description: string | null; root_person_id: string | null };
+        persons: GedcomPerson[];
+        parent_child_relationships: GedcomParentChild[];
+        marriages: GedcomMarriage[];
+      }>(`/admin/families/${encodeURIComponent(familyId)}/export/json`);
+
+      const dateSlug = new Date().toISOString().slice(0, 10);
+      const safeName = (backup.family?.name || 'guulingiinhan').replace(/[^\p{L}\p{N}_-]+/gu, '-').toLowerCase();
+      let blob: Blob;
+      let filename: string;
+
+      if (format === 'gedcom') {
+        const gedText = exportToGedcom(
+          backup.family?.name || 'Гуулингийнхан',
+          backup.persons || [],
+          backup.parent_child_relationships || [],
+          backup.marriages || [],
+        );
+        blob = new Blob([gedText], { type: 'text/plain;charset=utf-8' });
+        filename = `${safeName}-tree-${dateSlug}.ged`;
+      } else {
+        blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json;charset=utf-8' });
+        filename = `${safeName}-backup-${dateSlug}.json`;
+      }
+
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = filename;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
+      showToast(format === 'gedcom' ? `GEDCOM 5.5.1 файл (${filename}) амжилттай татагдлаа.` : `JSON бүрэн нөөцлөлт (${filename}) амжилттай татагдлаа.`);
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.validationMessage || cause.message : 'Нөөцлөлт татахад алдаа гарлаа.');
+    } finally {
+      setBackupBusy(null);
+    }
+  }
+
   async function handleBootstrapClanRoot() {
     setSaving(true);
     setError('');
@@ -1465,6 +1574,37 @@ export default function AdminV3Workspace() {
                   )}
                 </section>
               </div>
+
+              {adminIdentity.role === 'SUPER_ADMIN' && familyId && (
+                <section className="adv3-card" style={{ marginTop: 16 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                    <div>
+                      <h3 style={{ margin: '0 0 4px' }}>💾 Бүрэн нөөцлөлт татах (Backup Export)</h3>
+                      <p className="adv3-sub" style={{ margin: 0 }}>
+                        Ургийн модны бүх хүн, эцэг/эх-хүүхдийн холбоос, гэрлэлт, намтар болон үйл явдлыг JSON эсвэл олон улсын GEDCOM 5.5.1 форматаар 1 товшилтоор хадгалж авна.
+                      </p>
+                    </div>
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        className="adv3-btn is-primary"
+                        disabled={backupBusy !== null}
+                        onClick={() => void handleDownloadBackup('json')}
+                      >
+                        <Download size={15} /> {backupBusy === 'json' ? 'Бэлтгэж байна…' : 'JSON Бүрэн нөөцлөлт (.json)'}
+                      </button>
+                      <button
+                        type="button"
+                        className="adv3-btn"
+                        disabled={backupBusy !== null}
+                        onClick={() => void handleDownloadBackup('gedcom')}
+                      >
+                        <Download size={15} /> {backupBusy === 'gedcom' ? 'Бэлтгэж байна…' : 'GEDCOM 5.5.1 (.ged)'}
+                      </button>
+                    </div>
+                  </div>
+                </section>
+              )}
 
               {adminIdentity.role === 'SUPER_ADMIN' && systemAudits.length > 0 && (
                 <section className="adv3-card" style={{ marginTop: 16 }}>
@@ -1756,11 +1896,122 @@ export default function AdminV3Workspace() {
                   <h1>Хүмүүс &amp; Холбоос</h1>
                   <p className="adv3-sub">Эзэмшигч болон Засагч бүр хүн нэмэх, зураг/намтар засах, холбогдоогүй хүнийг модонд холбох боломжтой.</p>
                 </div>
-                <button type="button" className="adv3-btn is-primary" onClick={() => setShowAddPerson((v) => !v)}>
-                  <Plus size={15} /> {showAddPerson ? 'Хаах' : 'Хүн нэмэх'}
-                </button>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  {adminIdentity.role === 'SUPER_ADMIN' && (
+                    <button
+                      type="button"
+                      className="adv3-btn"
+                      onClick={() => setShowDuplicatePanel((v) => !v)}
+                    >
+                      <GitMerge size={15} /> Давхардал илрүүлэх ({duplicateCandidates.length})
+                    </button>
+                  )}
+                  <button type="button" className="adv3-btn is-primary" onClick={() => setShowAddPerson((v) => !v)}>
+                    <Plus size={15} /> {showAddPerson ? 'Хаах' : 'Хүн нэмэх'}
+                  </button>
+                </div>
               </div>
               <MongolianOrnamentBand />
+
+              {showDuplicatePanel && adminIdentity.role === 'SUPER_ADMIN' && (
+                <section className="adv3-card" style={{ marginBottom: 16 }}>
+                  <h3 style={{ marginTop: 0 }}>🔍 Давхардсан хүн илрүүлэх &amp; 1-Click Нэгтгэх</h3>
+                  <p className="adv3-sub" style={{ marginTop: 0 }}>
+                    Давхардсан хоёр хүнийг нэгтгэхэд бүх эцэг/эх-хүүхдийн холбоос, гэрлэлт, намтар, дурсамж, үйл явдал алдагдахгүйгээр үндсэн хүн рүү шилжинэ.
+                  </p>
+
+                  {duplicateCandidates.length === 0 ? (
+                    <p className="adv3-sub" style={{ marginBottom: 14 }}>
+                      ✅ Автоматаар илэрсэн ижил нэртэй давхардсан хүн одоогоор алга байна. Хэрэв өөр бичлэгтэй давхардал байвал доороос гараар сонгож нэгтгэж болно.
+                    </p>
+                  ) : (
+                    <div style={{ display: 'grid', gap: 10, marginBottom: 16 }}>
+                      {duplicateCandidates.map((pair) => (
+                        <div
+                          key={`${pair.personA.id}-${pair.personB.id}`}
+                          className="adv3-list-item"
+                          style={{ alignItems: 'center', gap: 12, flexWrap: 'wrap' }}
+                        >
+                          <div>
+                            <strong>
+                              {personName(pair.personA as Person)} ↔ {personName(pair.personB as Person)}
+                            </strong>
+                            <div className="adv3-sub">
+                              Төстэй байдал: <strong>{pair.similarityScore}%</strong> · {pair.reasons.join(' · ')}
+                            </div>
+                          </div>
+                          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                            <button
+                              type="button"
+                              className="adv3-btn is-primary"
+                              disabled={dupMergeBusy}
+                              onClick={() => void handleMergeDuplicatePersons(pair.personA.id, pair.personB.id)}
+                            >
+                              «{pair.personA.first_name}»-г үлдээж нэгтгэх
+                            </button>
+                            <button
+                              type="button"
+                              className="adv3-btn"
+                              disabled={dupMergeBusy}
+                              onClick={() => void handleMergeDuplicatePersons(pair.personB.id, pair.personA.id)}
+                            >
+                              «{pair.personB.first_name}»-г үлдээж нэгтгэх
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  <div style={{ borderTop: '1px solid var(--goldl)', paddingTop: 12 }}>
+                    <strong style={{ display: 'block', fontSize: 13.5, marginBottom: 8 }}>Гараар 2 хүн сонгож нэгтгэх:</strong>
+                    <div className="adv3-form-grid">
+                      <label>
+                        Үлдэх үндсэн хүн
+                        <select
+                          value={manualPrimaryId}
+                          onChange={(e) => setManualPrimaryId(e.target.value)}
+                          disabled={dupMergeBusy}
+                        >
+                          <option value="">Үндсэн хүн сонгох…</option>
+                          {activePeople.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {personName(p)}{p.birth_date ? ` (${p.birth_date.slice(0, 4)})` : ''}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label>
+                        Нэгтгэгдээд устах давхардал
+                        <select
+                          value={manualDupId}
+                          onChange={(e) => setManualDupId(e.target.value)}
+                          disabled={dupMergeBusy}
+                        >
+                          <option value="">Давхардсан хүн сонгох…</option>
+                          {activePeople
+                            .filter((p) => p.id !== manualPrimaryId)
+                            .map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {personName(p)}{p.birth_date ? ` (${p.birth_date.slice(0, 4)})` : ''}
+                              </option>
+                            ))}
+                        </select>
+                      </label>
+                    </div>
+                    <div style={{ marginTop: 10 }}>
+                      <button
+                        type="button"
+                        className="adv3-btn is-primary"
+                        disabled={dupMergeBusy || !manualPrimaryId || !manualDupId || manualPrimaryId === manualDupId}
+                        onClick={() => void handleMergeDuplicatePersons(manualPrimaryId, manualDupId)}
+                      >
+                        <GitMerge size={14} /> {dupMergeBusy ? 'Нэгтгэж байна…' : 'Сонгосон 2 хүнийг нэгтгэх'}
+                      </button>
+                    </div>
+                  </div>
+                </section>
+              )}
 
               {showAddPerson && (
                 <form className="adv3-card" style={{ marginBottom: 16 }} onSubmit={handleAddPerson}>
