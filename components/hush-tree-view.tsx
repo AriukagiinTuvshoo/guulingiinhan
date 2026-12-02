@@ -96,7 +96,7 @@ export default function HushTreeView({
     const focalSpouse = focalSpouseId ? byId.get(focalSpouseId) ?? null : null;
 
     // Parents of focal
-    let parentIds = parentsOf.get(focal.id) ?? [];
+    const parentIds = parentsOf.get(focal.id) ?? [];
     if (parentIds.length === 0 && focalSpouse) {
       // If focal has no parents, check spouse's parents only if needed? No, keep focal's true parents.
     }
@@ -195,10 +195,11 @@ export default function HushTreeView({
   });
   const totalMidW =
     midSlotsRaw.reduce((acc, s) => acc + s.width, 0) + Math.max(0, midSlotsRaw.length - 1) * 28;
-  let mx = CX - totalMidW / 2;
-  const midSlots: MidSlot[] = midSlotsRaw.map((s) => {
-    const cx = mx + s.width / 2;
-    mx += s.width + 28;
+  const midSlots: MidSlot[] = midSlotsRaw.map((s, index) => {
+    const precedingWidth = midSlotsRaw
+      .slice(0, index)
+      .reduce((width, slot) => width + slot.width + 28, 0);
+    const cx = CX - totalMidW / 2 + precedingWidth + s.width / 2;
     return {
       person: s.person,
       spouse: s.spouse,

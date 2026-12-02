@@ -2,7 +2,7 @@ from uuid import UUID
 
 from sqlalchemy import select
 
-from app.models import AdminGrant, Family, FamilyMember, Person, User, UserPersonLink
+from app.models import AdminGrant, Family, User, UserPersonLink
 from tests.conftest import TEST_PASSWORD, register_verified
 
 
@@ -36,7 +36,7 @@ def test_guided_clan_onboarding_approve_auto_account_permissions_and_ban(client,
         f.root_person_id = UUID(yadam["id"])
 
     # New 5th-gen user registers
-    user5_id = _register(client, email_provider, "gen5@example.com")
+    _register(client, email_provider, "gen5@example.com")
     _login(client, "gen5@example.com")
 
     # Privacy-safe options return branches

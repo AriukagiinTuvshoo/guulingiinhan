@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   Archive,
@@ -223,6 +223,10 @@ function auditTargetLabel(targetType: string) {
   return AUDIT_TARGET_LABELS[targetType] || targetType;
 }
 
+function photoCacheBust() {
+  return Date.now();
+}
+
 export default function AdminV3Workspace() {
   const router = useRouter();
   const [tab, setTab] = useState<AdminTab>('overview');
@@ -317,28 +321,20 @@ export default function AdminV3Workspace() {
     undo?: () => Promise<void>;
     secondsLeft: number;
   } | null>(null);
-  const toastTimerRef = useRef<number | null>(null);
-
   const showToast = useCallback((message: string, undo?: () => Promise<void>) => {
-    if (toastTimerRef.current) window.clearInterval(toastTimerRef.current);
     setToast({ message, undo, secondsLeft: 10 });
-    toastTimerRef.current = window.setInterval(() => {
-      setToast((prev) => {
-        if (!prev) return null;
-        if (prev.secondsLeft <= 1) {
-          if (toastTimerRef.current) window.clearInterval(toastTimerRef.current);
-          return null;
-        }
-        return { ...prev, secondsLeft: prev.secondsLeft - 1 };
-      });
-    }, 1000);
   }, []);
 
   useEffect(() => {
-    return () => {
-      if (toastTimerRef.current) window.clearInterval(toastTimerRef.current);
-    };
-  }, []);
+    if (!toast) return;
+    const timer = window.setTimeout(() => {
+      setToast((previous) => {
+        if (!previous || previous.secondsLeft <= 1) return null;
+        return { ...previous, secondsLeft: previous.secondsLeft - 1 };
+      });
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
 
   // Verify Global Admin identity + load families, pending root connections, onboarding requests, donation info, and admin accounts
   const refreshGlobalAdminData = useCallback(async (role: string) => {
@@ -641,10 +637,11 @@ export default function AdminV3Workspace() {
           'X-File-Name': encodeURIComponent(prepared.name),
         },
       });
+      const cacheBust = photoCacheBust();
       announcePhotoChange({
         endpoint,
         hasPhoto: true,
-        url: result?.profile_photo_url || `${endpoint}?v=${Date.now()}`,
+        url: result?.profile_photo_url || `${endpoint}?v=${cacheBust}`,
       });
       await refreshFamilyData(familyId);
       showToast(`${personName(person)}-ийн зураг шинэчлэгдлээ`);
