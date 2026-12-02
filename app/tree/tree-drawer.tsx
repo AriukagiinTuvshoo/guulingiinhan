@@ -354,7 +354,7 @@ export function TreeDrawer({
         setShowReparent(false);
         setInsertParentFirst('');
         setInsertParentLast('');
-        await onRefreshTree('Дунд үеийн эцэг/эх нэмэгдэж, үе автоматаар шинэчлэгдлээ.');
+        await onRefreshTree?.('Дунд үеийн эцэг/эх нэмэгдэж, үе автоматаар шинэчлэгдлээ.');
       } else {
         if (!newParentId) {
           setError('Шинэ эцэг/эхээ сонгоно уу.');
@@ -367,7 +367,7 @@ export function TreeDrawer({
         });
         setShowReparent(false);
         setNewParentId('');
-        await onRefreshTree('Эцэг/эхийн холбоо болон үе амжилттай шинэчлэгдлээ.');
+        await onRefreshTree?.('Эцэг/эхийн холбоо болон үе амжилттай шинэчлэгдлээ.');
       }
     } catch (err) {
       setError(err instanceof ApiError ? err.validationMessage || err.message : 'Үе солиход алдаа гарлаа.');

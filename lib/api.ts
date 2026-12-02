@@ -34,6 +34,11 @@ export class ApiError extends Error {
 let csrfToken: string | null = null;
 let csrfTokenRequest: Promise<string> | null = null;
 
+function emitBackendWaking(waking: boolean, attempt = 0) {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new CustomEvent('guulingiinhan:backend-waking', { detail: { waking, attempt } }));
+}
+
 function isTransientGatewayStatus(status: number): boolean {
   return status === 502 || status === 503 || status === 504;
 }
@@ -136,9 +141,11 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
       if (init.signal?.aborted) throw cause;
       if (coldStartRetries < maxColdStartRetries) {
         coldStartRetries += 1;
+        emitBackendWaking(true, coldStartRetries);
         await waitWithSignal(4500, init.signal);
         continue;
       }
+      emitBackendWaking(false);
       throw new ApiError(0, 'Холболтод асуудал гарлаа. Дахин оролдоно уу.');
     }
     if (!response.ok) {
@@ -182,9 +189,11 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
         coldStartRetries < maxColdStartRetries
       ) {
         coldStartRetries += 1;
+        emitBackendWaking(true, coldStartRetries);
         await waitWithSignal(5000, init.signal);
         continue;
       }
+      if (coldStartRetries > 0) emitBackendWaking(false);
       if (code === 'CSRF_TOKEN_INVALID' || code === 'CSRF_TOKEN_REQUIRED') {
         csrfToken = null;
         if (!csrfRetried && isUnsafe && response.status === 403) {
@@ -194,6 +203,7 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
       }
       throw new ApiError(response.status, message, code, requestId, validationMessage);
     }
+    if (coldStartRetries > 0) emitBackendWaking(false);
     if (response.status === 204) return undefined as T;
     return response.json() as Promise<T>;
   }

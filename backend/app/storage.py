@@ -99,8 +99,25 @@ class S3ObjectStorage:
         )
 
     def put(self, key: str, data: bytes, content_type: str) -> None:
+        import logging
+        from botocore.exceptions import ClientError
+
         key = _validate_key(key)
-        self.client.put_object(Bucket=self.bucket, Key=key, Body=data, ContentType=content_type)
+        try:
+            self.client.put_object(Bucket=self.bucket, Key=key, Body=data, ContentType=content_type)
+        except ClientError as error:
+            code = error.response.get("Error", {}).get("Code", "")
+            if code == "NoSuchBucket":
+                try:
+                    self.client.create_bucket(Bucket=self.bucket)
+                    self.client.put_object(Bucket=self.bucket, Key=key, Body=data, ContentType=content_type)
+                    return
+                except Exception:
+                    pass
+            logging.getLogger("guulingiinhan.storage").error(
+                "S3 put_object failed: bucket=%s code=%s", self.bucket, code
+            )
+            raise
 
     def get(self, key: str) -> bytes:
         key = _validate_key(key)

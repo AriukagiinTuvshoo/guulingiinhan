@@ -547,12 +547,14 @@ function SettingsContent() {
                     </label>
                   </div>
 
-                  <SmartDateInput
-                    label="Төрсөн огноо (Он эсвэл Он-Сар-Өдөр)"
-                    value={profileForm.birth_date}
-                    onChange={(val: string) => setProfileForm({ ...profileForm, birth_date: val })}
-                    disabled={profileBusy}
-                  />
+                  <div style={{ display: 'grid', gap: 5 }}>
+                    <span style={{ fontSize: 13, fontWeight: 600 }}>Төрсөн огноо (Он эсвэл Он-Сар-Өдөр)</span>
+                    <SmartDateInput
+                      value={profileForm.birth_date}
+                      onChange={(val: string) => setProfileForm({ ...profileForm, birth_date: val })}
+                      disabled={profileBusy}
+                    />
+                  </div>
 
                   <label style={{ display: 'grid', gap: 5, fontSize: 13, fontWeight: 600 }}>
                     Товч намтар

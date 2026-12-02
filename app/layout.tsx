@@ -15,6 +15,7 @@ import './mobile-shell.css';
 import './editorial-polish.css';
 import './mongol-heritage-theme.css';
 import AppShell from '../components/app-shell';
+import { BackendWakingBanner } from '../components/backend-waking-banner';
 import { InstallAppProvider } from '../components/install-app';
 import { BRAND_THEME_COLOR } from '../lib/theme-tokens';
 
@@ -60,7 +61,24 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
       <body>
-        <Suspense fallback={<div role="status">Ачаалж байна…</div>}>
+        <BackendWakingBanner />
+        <Suspense
+          fallback={
+            <div
+              role="status"
+              style={{
+                minHeight: '100dvh',
+                display: 'grid',
+                placeItems: 'center',
+                background: 'var(--bg, #f7f2e7)',
+                color: 'var(--gt, #7b6a52)',
+                fontSize: 14,
+              }}
+            >
+              Уншиж байна…
+            </div>
+          }
+        >
           <InstallAppProvider><AppShell>{children}</AppShell></InstallAppProvider>
         </Suspense>
       </body>
