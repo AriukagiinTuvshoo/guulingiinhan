@@ -3,6 +3,7 @@
 import AccountPhoto from '../../components/account-photo';
 import OnboardingQuizCard from '../../components/onboarding-quiz-card';
 import PhoneVerification from '../../components/phone-verification';
+import SmartDateInput from '../../components/smart-date-input';
 import { MongolianOrnamentBand } from '../../components/mongolian-ornament-band';
 import { AppTheme, THEME_OPTIONS } from '../../components/theme-picker';
 
@@ -66,6 +67,16 @@ function SettingsContent() {
   const [logoutBusy, setLogoutBusy] = useState(false);
   const [accountBusy, setAccountBusy] = useState(false);
   const [googleEnabled, setGoogleEnabled] = useState(false);
+  const [profileForm, setProfileForm] = useState({
+    last_name: '',
+    first_name: '',
+    gender: 'unknown',
+    birth_date: '',
+    birth_place: '',
+    short_description: '',
+  });
+  const [profileLoaded, setProfileLoaded] = useState(false);
+  const [profileBusy, setProfileBusy] = useState(false);
 
   const loadSequence = useRef(0);
   const loadAbortRef = useRef<AbortController | null>(null);
@@ -75,6 +86,70 @@ function SettingsContent() {
     () => families.find((family) => family.id === familyId) ?? families[0] ?? null,
     [families, familyId],
   );
+
+  // Load linked person's full details so the user can edit any info they entered during onboarding
+  useEffect(() => {
+    if (!selectedFamily?.id || !user?.person_id) {
+      setProfileLoaded(false);
+      return;
+    }
+    let active = true;
+    api<{
+      first_name: string;
+      last_name: string;
+      gender: string;
+      birth_date?: string | null;
+      birth_place?: string | null;
+      short_description?: string | null;
+    }>(`/families/${encodeURIComponent(selectedFamily.id)}/persons/${encodeURIComponent(user.person_id)}`)
+      .then((p) => {
+        if (!active) return;
+        setProfileForm({
+          last_name: p.last_name || '',
+          first_name: p.first_name || '',
+          gender: p.gender || 'unknown',
+          birth_date: p.birth_date || '',
+          birth_place: p.birth_place || '',
+          short_description: p.short_description || '',
+        });
+        setProfileLoaded(true);
+      })
+      .catch(() => {
+        if (active) setProfileLoaded(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [selectedFamily?.id, user?.person_id]);
+
+  async function savePersonalProfile(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!selectedFamily?.id || !user?.person_id || profileBusy) return;
+    if (!profileForm.first_name.trim()) {
+      setNotice({ kind: 'error', text: 'Өөрийн нэрээ оруулна уу.' });
+      return;
+    }
+    setProfileBusy(true);
+    setNotice(null);
+    try {
+      await api(`/families/${encodeURIComponent(selectedFamily.id)}/persons/${encodeURIComponent(user.person_id)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          first_name: profileForm.first_name.trim(),
+          last_name: profileForm.last_name.trim(),
+          gender: profileForm.gender,
+          birth_date: profileForm.birth_date || null,
+          birth_place: profileForm.birth_place.trim() || null,
+          short_description: profileForm.short_description.trim() || null,
+        }),
+      });
+      setNotice({ kind: 'success', text: 'Удам дахь таны хувийн мэдээлэл амжилттай шинэчлэгдлээ.' });
+    } catch (cause) {
+      setNotice({ kind: 'error', text: friendlyError(cause, 'Хувийн мэдээллийг хадгалж чадсангүй.') });
+    } finally {
+      setProfileBusy(false);
+    }
+  }
 
   useEffect(() => {
     try {
@@ -356,6 +431,95 @@ function SettingsContent() {
                 </div>
               </div>
             </article>
+
+            {user?.person_id && selectedFamily && profileLoaded && (
+              <article className="settings-v2-card">
+                <div className="settings-v2-icon-title" style={{ marginBottom: 14 }}>
+                  <UserRound size={18} />
+                  <div>
+                    <h3>Удам дахь миний хувийн мэдээлэл</h3>
+                    <small>Анх бүртгүүлэхдээ оруулсан овог, нэр, хүйс, төрсөн огноо, нутаг болон намтраа эндээс шууд засах боломжтой.</small>
+                  </div>
+                </div>
+                <form onSubmit={savePersonalProfile} style={{ display: 'grid', gap: 14 }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 12 }}>
+                    <label style={{ display: 'grid', gap: 5, fontSize: 13, fontWeight: 600 }}>
+                      Эцгийн нэр (Овог)
+                      <input
+                        value={profileForm.last_name}
+                        onChange={(e) => setProfileForm({ ...profileForm, last_name: e.target.value })}
+                        maxLength={120}
+                        disabled={profileBusy}
+                        placeholder="Овог"
+                        style={{ minHeight: 42, padding: '8px 12px', borderRadius: 10, border: '1.5px solid var(--goldl)', background: 'var(--bg)', color: 'var(--hd)', font: 'inherit' }}
+                      />
+                    </label>
+                    <label style={{ display: 'grid', gap: 5, fontSize: 13, fontWeight: 600 }}>
+                      Өөрийн нэр *
+                      <input
+                        value={profileForm.first_name}
+                        onChange={(e) => setProfileForm({ ...profileForm, first_name: e.target.value })}
+                        required
+                        maxLength={120}
+                        disabled={profileBusy}
+                        placeholder="Нэр"
+                        style={{ minHeight: 42, padding: '8px 12px', borderRadius: 10, border: '1.5px solid var(--goldl)', background: 'var(--bg)', color: 'var(--hd)', font: 'inherit' }}
+                      />
+                    </label>
+                    <label style={{ display: 'grid', gap: 5, fontSize: 13, fontWeight: 600 }}>
+                      Хүйс
+                      <select
+                        value={profileForm.gender}
+                        onChange={(e) => setProfileForm({ ...profileForm, gender: e.target.value })}
+                        disabled={profileBusy}
+                        style={{ minHeight: 42, padding: '8px 12px', borderRadius: 10, border: '1.5px solid var(--goldl)', background: 'var(--bg)', color: 'var(--hd)', font: 'inherit' }}
+                      >
+                        <option value="male">Эрэгтэй</option>
+                        <option value="female">Эмэгтэй</option>
+                        <option value="unknown">Тодорхойгүй</option>
+                      </select>
+                    </label>
+                    <label style={{ display: 'grid', gap: 5, fontSize: 13, fontWeight: 600 }}>
+                      Төрсөн газар / Нутаг
+                      <input
+                        value={profileForm.birth_place}
+                        onChange={(e) => setProfileForm({ ...profileForm, birth_place: e.target.value })}
+                        maxLength={240}
+                        disabled={profileBusy}
+                        placeholder="Жишээ: Улаанбаатар"
+                        style={{ minHeight: 42, padding: '8px 12px', borderRadius: 10, border: '1.5px solid var(--goldl)', background: 'var(--bg)', color: 'var(--hd)', font: 'inherit' }}
+                      />
+                    </label>
+                  </div>
+
+                  <SmartDateInput
+                    label="Төрсөн огноо (Он эсвэл Он-Сар-Өдөр)"
+                    value={profileForm.birth_date}
+                    onChange={(val: string) => setProfileForm({ ...profileForm, birth_date: val })}
+                    disabled={profileBusy}
+                  />
+
+                  <label style={{ display: 'grid', gap: 5, fontSize: 13, fontWeight: 600 }}>
+                    Товч намтар
+                    <textarea
+                      rows={3}
+                      value={profileForm.short_description}
+                      onChange={(e) => setProfileForm({ ...profileForm, short_description: e.target.value })}
+                      maxLength={1000}
+                      disabled={profileBusy}
+                      placeholder="Өөрийн тухай товч мэдээлэл..."
+                      style={{ padding: '10px 12px', borderRadius: 10, border: '1.5px solid var(--goldl)', background: 'var(--bg)', color: 'var(--hd)', font: 'inherit', resize: 'vertical' }}
+                    />
+                  </label>
+
+                  <div>
+                    <button type="submit" className="dash-tree-showcase__open" disabled={profileBusy}>
+                      {profileBusy ? 'Хадгалж байна…' : 'Хувийн мэдээлэл хадгалах'}
+                    </button>
+                  </div>
+                </form>
+              </article>
+            )}
 
             <div className="settings-v2-two-col">
               <article className="settings-v2-card">
