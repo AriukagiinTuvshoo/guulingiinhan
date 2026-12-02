@@ -300,6 +300,10 @@ export default function AdminV3Workspace() {
   const [linkTargetIds, setLinkTargetIds] = useState<string[]>([]);
   const [linkRelation, setLinkRelation] = useState<'parent_of' | 'child_of' | 'spouse_of'>('parent_of');
   const [alsoLinkSpouse, setAlsoLinkSpouse] = useState(true);
+  const [adminInsertParentLast, setAdminInsertParentLast] = useState('');
+  const [adminInsertParentFirst, setAdminInsertParentFirst] = useState('');
+  const [adminInsertParentGender, setAdminInsertParentGender] = useState<'male' | 'female' | 'unknown'>('unknown');
+  const [systemAudits, setSystemAudits] = useState<(AuditEntry & { actor_name?: string })[]>([]);
 
   // Temporary Archive (client-persisted soft hide until restored or trashed)
   const [tempArchivedIds, setTempArchivedIds] = useState<string[]>([]);
@@ -342,7 +346,7 @@ export default function AdminV3Workspace() {
 
   // Verify Global Admin identity + load families, pending root connections, onboarding requests, donation info, and admin accounts
   const refreshGlobalAdminData = useCallback(async (role: string) => {
-    const [conns, onboardReqs, adminsList, usersList, famsList, donationInfo, mergeCand] = await Promise.all([
+    const [conns, onboardReqs, adminsList, usersList, famsList, sysAudits, donationInfo, mergeCand] = await Promise.all([
       api<PendingRootConnection[]>('/admin/shared-lineage/connections?status=pending').catch(() => []),
       api<GuidedOnboardingRequest[]>('/admin/clan/onboarding/requests?status=pending')
         .then((rows) => {
@@ -356,6 +360,9 @@ export default function AdminV3Workspace() {
       role === 'SUPER_ADMIN' ? api<GlobalAdminAccount[]>('/admin/admins').catch(() => []) : Promise.resolve([]),
       role === 'SUPER_ADMIN' ? api<GlobalUserRow[]>('/admin/users?limit=50').catch(() => []) : Promise.resolve([]),
       role === 'SUPER_ADMIN' ? api<GlobalFamilyRow[]>('/admin/families?limit=50').catch(() => []) : Promise.resolve([]),
+      role === 'SUPER_ADMIN'
+        ? api<(AuditEntry & { actor_name?: string })[]>('/admin/audit?limit=15').catch(() => [])
+        : Promise.resolve([]),
       role === 'SUPER_ADMIN'
         ? api<{
             title?: string;
@@ -377,6 +384,7 @@ export default function AdminV3Workspace() {
     setGlobalAdmins(Array.isArray(adminsList) ? adminsList : []);
     setGlobalUsers(Array.isArray(usersList) ? usersList : []);
     setGlobalFamilies(Array.isArray(famsList) ? famsList : []);
+    setSystemAudits(Array.isArray(sysAudits) ? sysAudits : []);
     setMergeCandidates(mergeCand);
     if (mergeCand) {
       const firstSrc = mergeCand.source_families[0];
@@ -1203,6 +1211,30 @@ export default function AdminV3Workspace() {
     }
   }
 
+  async function handleAdminInsertIntermediateParent() {
+    if (!familyId || !linkingPerson || !adminInsertParentFirst.trim() || saving) return;
+    setSaving(true);
+    setError('');
+    try {
+      await api(`/families/${encodeURIComponent(familyId)}/persons/${encodeURIComponent(linkingPerson.id)}/parent`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          insert_parent_first_name: adminInsertParentFirst.trim(),
+          insert_parent_last_name: adminInsertParentLast.trim(),
+          insert_parent_gender: adminInsertParentGender,
+        }),
+      });
+      setAdminInsertParentFirst('');
+      setAdminInsertParentLast('');
+      await refreshFamilyData(familyId);
+      showToast(`${personName(linkingPerson)}-ийн дээр дунд үеийн эцэг/эх нэмэгдэж үе +1 шилжлээ!`);
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.validationMessage || cause.message : 'Дунд үе нэмэхэд алдаа гарлаа.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
   if (!adminGateChecked || (loading && !families.length)) {
     return (
       <div className="adv3-content">
@@ -1433,6 +1465,26 @@ export default function AdminV3Workspace() {
                   )}
                 </section>
               </div>
+
+              {adminIdentity.role === 'SUPER_ADMIN' && systemAudits.length > 0 && (
+                <section className="adv3-card" style={{ marginTop: 16 }}>
+                  <h3>🛡️ Системийн ерөнхий аудит лог ({systemAudits.length})</h3>
+                  <div style={{ maxHeight: 280, overflowY: 'auto' }}>
+                    {systemAudits.map((log) => (
+                      <div className="adv3-list-item" key={log.id}>
+                        <div>
+                          <strong>{auditActionLabel(log.action)}</strong>
+                          <div className="adv3-sub">
+                            {log.actor_name ? `${log.actor_name} · ` : ''}
+                            {new Date(log.created_at).toLocaleString('mn-MN')}
+                          </div>
+                        </div>
+                        <span className="adv3-tag">{auditTargetLabel(log.target_type)}</span>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
             </>
           )}
 
@@ -2064,6 +2116,58 @@ export default function AdminV3Workspace() {
                         </button>
                         <button type="button" className="adv3-btn" onClick={() => { setLinkingPerson(null); setLinkTargetIds([]); }}>Болих</button>
                       </div>
+
+                      {/* 1-Click Intermediate Parent Insertion (+1 Generation Shift) */}
+                      <div style={{ marginTop: 16, paddingTop: 14, borderTop: '1px solid var(--goldl)' }}>
+                        <strong style={{ display: 'block', fontSize: 13, color: 'var(--hd)', marginBottom: 4 }}>
+                          ⬆ Дунд үе нэмж үе шилжүүлэх (+1 үе)
+                        </strong>
+                        <p className="adv3-sub" style={{ margin: '0 0 10px', fontSize: 12 }}>
+                          Хэрэв <strong>{personName(linkingPerson)}</strong> болон түүний одоогийн эцэг/эхийн хооронд 1 үе дутуу байвал энд нэрийг нь бичээд шууд дунд нь оруулснаар доорх бүх үр удам нь +1 үе зөв шилжинэ.
+                        </p>
+                        <div className="adv3-form-grid">
+                          <label>
+                            Овог
+                            <input
+                              value={adminInsertParentLast}
+                              onChange={(e) => setAdminInsertParentLast(e.target.value)}
+                              placeholder="Овог"
+                              disabled={saving}
+                            />
+                          </label>
+                          <label>
+                            Нэр *
+                            <input
+                              value={adminInsertParentFirst}
+                              onChange={(e) => setAdminInsertParentFirst(e.target.value)}
+                              placeholder="Дунд үеийн эцэг/эхийн нэр"
+                              disabled={saving}
+                            />
+                          </label>
+                          <label>
+                            Хүйс
+                            <select
+                              value={adminInsertParentGender}
+                              onChange={(e) => setAdminInsertParentGender(e.target.value as 'male' | 'female' | 'unknown')}
+                              disabled={saving}
+                            >
+                              <option value="male">Эрэгтэй</option>
+                              <option value="female">Эмэгтэй</option>
+                              <option value="unknown">Тодорхойгүй</option>
+                            </select>
+                          </label>
+                        </div>
+                        <div style={{ marginTop: 10 }}>
+                          <button
+                            type="button"
+                            className="adv3-btn"
+                            disabled={saving || !adminInsertParentFirst.trim()}
+                            onClick={() => void handleAdminInsertIntermediateParent()}
+                          >
+                            ⬆ Дунд үе нэмээд +1 үе шилжүүлэх
+                          </button>
+                        </div>
+                      </div>
                     </form>
                   );
                 })()}
@@ -2580,7 +2684,7 @@ export default function AdminV3Workspace() {
               <div className="adv3-head">
                 <div>
                   <h1>Түр архив &amp; Хогийн сав</h1>
-                  <p className="adv3-sub">Устгалгүйгээр түр нуух эсвэл устгасан мэдээллээ сэргээх</p>
+                  <p className="adv3-sub">Устгалгүйгээр түр нуух (зөвхөн энэ хөтөч дээр хадгалагдана) эсвэл сервер дээрх устгасан мэдээллээ сэргээх</p>
                 </div>
               </div>
               <MongolianOrnamentBand />
