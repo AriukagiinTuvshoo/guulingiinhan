@@ -4,7 +4,7 @@ import AccountPhoto from '../../components/account-photo';
 import OnboardingQuizCard from '../../components/onboarding-quiz-card';
 import PhoneVerification from '../../components/phone-verification';
 import { MongolianOrnamentBand } from '../../components/mongolian-ornament-band';
-import { AppTheme, THEME_OPTIONS } from '../../components/theme-picker';
+import { AppTheme, applyThemeToDocument, THEME_OPTIONS } from '../../components/theme-picker';
 
 import Link from 'next/link';
 import { FormEvent, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -93,8 +93,7 @@ function SettingsContent() {
 
   function selectTheme(next: AppTheme) {
     setActiveTheme(next);
-    document.documentElement.dataset.th = next;
-    document.documentElement.setAttribute('data-theme', next === 'dark' ? 'dark' : 'light');
+    applyThemeToDocument(next);
     try {
       localStorage.setItem('gth', next);
       localStorage.setItem('guulin-theme', next === 'dark' ? 'dark' : 'light');

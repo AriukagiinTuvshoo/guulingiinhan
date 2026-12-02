@@ -7,7 +7,7 @@ test('mobile member sees the family directory, tree and story after online mutat
   await page.locator('#login-email').fill('e2e-admin-owner@example.com');
   await page.locator('#login-password').fill('e2e-test-password-123');
   await page.locator('button[type="submit"]').click();
-  await expect(page).toHaveURL(/dashboard/);
+  await expect(page).toHaveURL(/\/tree(?:\?|$)/);
   const family = await page.evaluate(async () => {
     const base = 'http://localhost:8100/api/v1';
     const families = await (await fetch(`${base}/families`, { credentials: 'include' })).json();

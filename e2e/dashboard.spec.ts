@@ -18,7 +18,7 @@ async function login(page: Page) {
   await page.locator('#login-email').fill('e2e-admin-owner@example.com');
   await page.locator('#login-password').fill('e2e-test-password-123');
   await page.locator('button[type="submit"]').click();
-  await expect(page).toHaveURL(/dashboard/);
+  await expect(page).toHaveURL(/\/tree(?:\?|$)/);
 }
 
 async function apiCall(page: Page, path: string, init: { method?: string; body?: string } = {}) {

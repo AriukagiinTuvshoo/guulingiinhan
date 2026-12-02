@@ -17,11 +17,11 @@ test('login form sends cross-origin CSRF token and handles invalid credentials',
   await expect(page.getByText('Нэвтрэх мэдээлэл буруу байна.')).toBeVisible();
 });
 
-test('admin audit page does not expose family data to an anonymous visitor', async ({ page }) => {
+test('admin workspace does not expose controls to an anonymous visitor', async ({ page }) => {
   await page.goto('/admin');
-  await expect(page.getByRole('heading', { name: 'Үйлдлийн бүртгэл' })).toBeVisible();
-  await expect(page.locator('.admin-console [role="alert"]')).toContainText('Нэвтрэх шаардлагатай.');
-  await expect(page.locator('.admin-console__audit li')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Зөвхөн Ерөнхий Админы хэсэг' })).toBeVisible();
+  await expect(page.getByRole('link', { name: /Удмын мод руу буцах/ })).toBeVisible();
+  await expect(page.locator('.adv3-shell')).toHaveCount(0);
 });
 
 test('cross-origin token endpoint exposes header and rejects missing token', async ({ page }) => {

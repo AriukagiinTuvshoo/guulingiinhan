@@ -5,7 +5,7 @@ async function login(page: Page, who: 'owner' | 'delegate') {
   await page.locator('#login-email').fill(`e2e-admin-${who}@example.com`);
   await page.locator('#login-password').fill('e2e-test-password-123');
   await page.locator('button[type="submit"]').click();
-  await expect(page).toHaveURL(/dashboard/);
+  await expect(page).toHaveURL(/\/tree(?:\?|$)/);
 }
 
 test('owner delegates trash access and delegate restores a detached person', async ({ page, context }) => {

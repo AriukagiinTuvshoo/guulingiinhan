@@ -83,7 +83,7 @@ function normalizeTheme(raw: string | null): AppTheme {
   return 'mn';
 }
 
-function applyThemeToDocument(themeId: AppTheme) {
+export function applyThemeToDocument(themeId: AppTheme) {
   document.documentElement.dataset.th = themeId;
   document.documentElement.setAttribute('data-theme', themeId === 'dark' ? 'dark' : 'light');
 }
