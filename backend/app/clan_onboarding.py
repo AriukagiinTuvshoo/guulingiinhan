@@ -10,7 +10,7 @@ import json
 import secrets
 from collections import deque
 from datetime import UTC, date, datetime
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -370,7 +370,7 @@ def submit_onboarding_request(
     if existing_pending:
         raise HTTPException(status_code=409, detail="Таны баталгаажуулах хүсэлт аль хэдийн илгээгдсэн, админ шалгаж байна.")
 
-    payload_meta = {
+    payload_meta: dict[str, Any] = {
         "branch_person_id": str(body.branch_person_id),
         "anchor_person_id": str(body.anchor_person_id),
         "user_note": (body.note or "").strip(),
@@ -721,7 +721,7 @@ def submit_onboarding_correction_request(
     first_name = self_person.first_name if self_person else (parts[-1] if parts else "Гишүүн")
     last_name = self_person.last_name if self_person else (" ".join(parts[:-1]) if len(parts) > 1 else "")
 
-    payload_meta = {
+    payload_meta: dict[str, Any] = {
         "branch_person_id": str(body.branch_person_id),
         "anchor_person_id": str(body.anchor_person_id),
         "user_note": (body.reason or "").strip(),
