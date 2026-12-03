@@ -8,7 +8,6 @@ import {
   ArrowLeft,
   Camera,
   Check,
-  Download,
   FileText,
   GitMerge,
   LayoutDashboard,
@@ -21,7 +20,6 @@ import {
 } from 'lucide-react';
 import { ApiError, api, Family, Person, personName, TreeData } from '../../lib/api';
 import { findDuplicatePeople } from '../../lib/duplicates';
-import { exportToGedcom, type GedcomMarriage, type GedcomParentChild, type GedcomPerson } from '../../lib/gedcom';
 import { announcePhotoChange, IMAGE_ACCEPT, prepareImageUpload } from '../../lib/image-upload';
 import ProfilePhoto from '../profile-photo';
 import AdminAnnouncements from '../admin-announcements';
@@ -208,6 +206,9 @@ const AUDIT_ACTION_LABELS: Record<string, string> = {
   'admin.user_activated': 'Аккаунт сэргээсэн',
   'admin.person_merged': 'Давхардсан хүн нэгтгэсэн',
   'admin.family_exported': 'Бүрэн нөөцлөлт татсан',
+  'onboarding.completed': 'Анхны бүртгэл дуусгасан',
+  'admin.family_workspace_viewed': 'Удирдлагын төв нээсэн',
+  'chat.message_sent': 'Гэр бүлийн чатад зурвас бичсэн',
 };
 
 const AUDIT_TARGET_LABELS: Record<string, string> = {
@@ -219,6 +220,7 @@ const AUDIT_TARGET_LABELS: Record<string, string> = {
   marriage: 'Гэрлэлт',
   invitation: 'Урилга',
   shared_donation_info: 'Хандивын данс',
+  chat_message: 'Зурвас',
 };
 
 function auditActionLabel(action: string) {
@@ -306,12 +308,11 @@ export default function AdminV3Workspace() {
   const [linkTargetIds, setLinkTargetIds] = useState<string[]>([]);
   const [linkRelation, setLinkRelation] = useState<'parent_of' | 'child_of' | 'spouse_of'>('parent_of');
 
-  // Package C: Duplicate Person Detection & Merge + Full Backup Export
+  // Package C: Duplicate Person Detection & Merge
   const [showDuplicatePanel, setShowDuplicatePanel] = useState(false);
   const [dupMergeBusy, setDupMergeBusy] = useState(false);
   const [manualPrimaryId, setManualPrimaryId] = useState('');
   const [manualDupId, setManualDupId] = useState('');
-  const [backupBusy, setBackupBusy] = useState<'json' | 'gedcom' | null>(null);
   const [alsoLinkSpouse, setAlsoLinkSpouse] = useState(true);
   const [adminInsertParentLast, setAdminInsertParentLast] = useState('');
   const [adminInsertParentFirst, setAdminInsertParentFirst] = useState('');
@@ -1243,55 +1244,6 @@ export default function AdminV3Workspace() {
     }
   }
 
-  async function handleDownloadBackup(format: 'json' | 'gedcom') {
-    if (!familyId || backupBusy) return;
-    setBackupBusy(format);
-    setError('');
-    try {
-      const backup = await api<{
-        schema_version: string;
-        exported_at: string;
-        family: { id: string; name: string; description: string | null; root_person_id: string | null };
-        persons: GedcomPerson[];
-        parent_child_relationships: GedcomParentChild[];
-        marriages: GedcomMarriage[];
-      }>(`/admin/families/${encodeURIComponent(familyId)}/export/json`);
-
-      const dateSlug = new Date().toISOString().slice(0, 10);
-      const safeName = (backup.family?.name || 'guulingiinhan').replace(/[^\p{L}\p{N}_-]+/gu, '-').toLowerCase();
-      let blob: Blob;
-      let filename: string;
-
-      if (format === 'gedcom') {
-        const gedText = exportToGedcom(
-          backup.family?.name || 'Гуулингийнхан',
-          backup.persons || [],
-          backup.parent_child_relationships || [],
-          backup.marriages || [],
-        );
-        blob = new Blob([gedText], { type: 'text/plain;charset=utf-8' });
-        filename = `${safeName}-tree-${dateSlug}.ged`;
-      } else {
-        blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json;charset=utf-8' });
-        filename = `${safeName}-backup-${dateSlug}.json`;
-      }
-
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement('a');
-      anchor.href = url;
-      anchor.download = filename;
-      document.body.appendChild(anchor);
-      anchor.click();
-      anchor.remove();
-      URL.revokeObjectURL(url);
-      showToast(format === 'gedcom' ? `GEDCOM 5.5.1 файл (${filename}) амжилттай татагдлаа.` : `JSON бүрэн нөөцлөлт (${filename}) амжилттай татагдлаа.`);
-    } catch (cause) {
-      setError(cause instanceof ApiError ? cause.validationMessage || cause.message : 'Нөөцлөлт татахад алдаа гарлаа.');
-    } finally {
-      setBackupBusy(null);
-    }
-  }
-
   async function handleBootstrapClanRoot() {
     setSaving(true);
     setError('');
@@ -1574,37 +1526,6 @@ export default function AdminV3Workspace() {
                   )}
                 </section>
               </div>
-
-              {adminIdentity.role === 'SUPER_ADMIN' && familyId && (
-                <section className="adv3-card" style={{ marginTop: 16 }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-                    <div>
-                      <h3 style={{ margin: '0 0 4px' }}>💾 Бүрэн нөөцлөлт татах (Backup Export)</h3>
-                      <p className="adv3-sub" style={{ margin: 0 }}>
-                        Ургийн модны бүх хүн, эцэг/эх-хүүхдийн холбоос, гэрлэлт, намтар болон үйл явдлыг JSON эсвэл олон улсын GEDCOM 5.5.1 форматаар 1 товшилтоор хадгалж авна.
-                      </p>
-                    </div>
-                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                      <button
-                        type="button"
-                        className="adv3-btn is-primary"
-                        disabled={backupBusy !== null}
-                        onClick={() => void handleDownloadBackup('json')}
-                      >
-                        <Download size={15} /> {backupBusy === 'json' ? 'Бэлтгэж байна…' : 'JSON Бүрэн нөөцлөлт (.json)'}
-                      </button>
-                      <button
-                        type="button"
-                        className="adv3-btn"
-                        disabled={backupBusy !== null}
-                        onClick={() => void handleDownloadBackup('gedcom')}
-                      >
-                        <Download size={15} /> {backupBusy === 'gedcom' ? 'Бэлтгэж байна…' : 'GEDCOM 5.5.1 (.ged)'}
-                      </button>
-                    </div>
-                  </div>
-                </section>
-              )}
 
               {adminIdentity.role === 'SUPER_ADMIN' && systemAudits.length > 0 && (
                 <section className="adv3-card" style={{ marginTop: 16 }}>
