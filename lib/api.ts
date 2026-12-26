@@ -33,6 +33,7 @@ export class ApiError extends Error {
 
 let csrfToken: string | null = null;
 let csrfTokenRequest: Promise<string> | null = null;
+let sharedWakePause: Promise<void> | null = null;
 
 function emitBackendWaking(waking: boolean, attempt = 0) {
   if (typeof window === 'undefined') return;
@@ -43,22 +44,26 @@ function isTransientGatewayStatus(status: number): boolean {
   return status === 502 || status === 503 || status === 504;
 }
 
-function waitWithSignal(ms: number, signal?: AbortSignal | null): Promise<void> {
-  return new Promise((resolve, reject) => {
-    if (signal?.aborted) {
-      reject(new DOMException('Aborted', 'AbortError'));
-      return;
-    }
-    const timer = setTimeout(() => {
-      signal?.removeEventListener('abort', onAbort);
-      resolve();
-    }, ms);
-    const onAbort = () => {
-      clearTimeout(timer);
-      reject(new DOMException('Aborted', 'AbortError'));
-    };
-    signal?.addEventListener('abort', onAbort, { once: true });
-  });
+function waitSharedColdStartWindow(signal?: AbortSignal | null): Promise<void> {
+  if (!sharedWakePause) {
+    sharedWakePause = new Promise<void>((resolve) => {
+      setTimeout(() => {
+        sharedWakePause = null;
+        resolve();
+      }, 6800);
+    });
+  }
+  if (!signal) return sharedWakePause;
+  return Promise.race([
+    sharedWakePause,
+    new Promise<void>((_, reject) => {
+      if (signal.aborted) {
+        reject(new DOMException('Aborted', 'AbortError'));
+        return;
+      }
+      signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true });
+    }),
+  ]);
 }
 
 async function getCsrfToken(): Promise<string> {
@@ -73,17 +78,21 @@ async function getCsrfToken(): Promise<string> {
         response = await fetch(`${API_BASE}/auth/csrf`, { credentials: 'include' });
       } catch {
         if (attempt + 1 < maxAttempts) {
-          await waitWithSignal(4500);
+          emitBackendWaking(true, attempt + 1);
+          await waitSharedColdStartWindow();
           continue;
         }
+        emitBackendWaking(false);
         throw new ApiError(0, 'Аюулгүй хүсэлтийн token авах үед холболт тасарлаа.', 'CSRF_TOKEN_UNAVAILABLE');
       }
       if (!response.ok) {
         lastStatus = response.status;
         if (isTransientGatewayStatus(response.status) && attempt + 1 < maxAttempts) {
-          await waitWithSignal(5000);
+          emitBackendWaking(true, attempt + 1);
+          await waitSharedColdStartWindow();
           continue;
         }
+        emitBackendWaking(false);
         throw new ApiError(
           response.status,
           isTransientGatewayStatus(response.status)
@@ -97,6 +106,7 @@ async function getCsrfToken(): Promise<string> {
         throw new ApiError(0, 'Аюулгүй хүсэлтийн token буруу байна.', 'CSRF_TOKEN_INVALID');
       }
       csrfToken = token;
+      emitBackendWaking(false);
       return token;
     }
     throw new ApiError(lastStatus || 503, 'Сервер дөнгөж асаж байна. Түр хүлээгээд дахин оролдоно уу.', 'BACKEND_WAKING');
@@ -126,7 +136,7 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   }
   let csrfRetried = false;
   let coldStartRetries = 0;
-  const maxColdStartRetries = canRetryColdStart ? 8 : 0;
+  const maxColdStartRetries = canRetryColdStart ? 10 : 0;
   while (true) {
     if (isUnsafe) headers.set('X-CSRF-Token', await getCsrfToken());
 
@@ -142,7 +152,7 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
       if (coldStartRetries < maxColdStartRetries) {
         coldStartRetries += 1;
         emitBackendWaking(true, coldStartRetries);
-        await waitWithSignal(4500, init.signal);
+        await waitSharedColdStartWindow(init.signal);
         continue;
       }
       emitBackendWaking(false);
@@ -190,7 +200,7 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
       ) {
         coldStartRetries += 1;
         emitBackendWaking(true, coldStartRetries);
-        await waitWithSignal(5000, init.signal);
+        await waitSharedColdStartWindow(init.signal);
         continue;
       }
       if (coldStartRetries > 0) emitBackendWaking(false);

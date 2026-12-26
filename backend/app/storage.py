@@ -100,8 +100,10 @@ class S3ObjectStorage:
 
     def put(self, key: str, data: bytes, content_type: str) -> None:
         import logging
+
         from botocore.exceptions import ClientError
 
+        logger = logging.getLogger("guulingiinhan.storage")
         key = _validate_key(key)
         try:
             self.client.put_object(Bucket=self.bucket, Key=key, Body=data, ContentType=content_type)
@@ -112,11 +114,9 @@ class S3ObjectStorage:
                     self.client.create_bucket(Bucket=self.bucket)
                     self.client.put_object(Bucket=self.bucket, Key=key, Body=data, ContentType=content_type)
                     return
-                except Exception:
-                    pass
-            logging.getLogger("guulingiinhan.storage").error(
-                "S3 put_object failed: bucket=%s code=%s", self.bucket, code
-            )
+                except ClientError as create_error:
+                    logger.warning("S3 auto-create bucket failed for %s: %s", self.bucket, create_error)
+            logger.error("S3 put_object failed: bucket=%s code=%s", self.bucket, code)
             raise
 
     def get(self, key: str) -> bytes:

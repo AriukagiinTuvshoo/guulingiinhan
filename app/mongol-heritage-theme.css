@@ -725,17 +725,17 @@ html[data-th="dark"] .app-shell__account-avatar {
   inset: auto;
   transform: none;
   background: transparent;
-  padding: 0 14px;
+  padding: 0 12px;
   border: 0;
-  max-width: calc(100% - 20px);
+  max-width: 66%;
   white-space: normal;
-  line-height: 1.4;
-  font-size: clamp(8.5px, 2.1vw, 10px);
-  letter-spacing: 0.1em;
+  line-height: 1.45;
+  font-size: clamp(8.5px, 2vw, 10px);
+  letter-spacing: 0.08em;
   color: #ebd59a;
   opacity: 0.88;
   font-weight: 700;
-  margin-top: 14px;
+  margin-top: 40px;
   text-align: center;
 }
 
@@ -2675,10 +2675,10 @@ html[data-th] .people-profile-cta {
   }
 
   .luxury-landing__signin-pill {
-    padding: 7px 13px !important;
+    padding: 0 16px !important;
     font-size: 13px !important;
     white-space: nowrap !important;
-    min-height: 36px;
+    min-height: 44px;
   }
 
   .luxury-landing__cta-row {

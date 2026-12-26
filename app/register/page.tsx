@@ -60,7 +60,7 @@ export default function RegisterPage() {
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const phoneEnabled = true;
-  const [emailEnabled, setEmailEnabled] = useState<boolean | null>(null);
+  const [emailEnabled, setEmailEnabled] = useState<boolean>(true);
   const [googleEnabled, setGoogleEnabled] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
@@ -77,8 +77,7 @@ export default function RegisterPage() {
         if (!result.enabled) setMode('phone');
       })
       .catch(() => {
-        setEmailEnabled(false);
-        setMode('phone');
+        // Keep optimistic email form available during backend cold-start wake-up.
       });
     api<{ enabled: boolean }>('/auth/google/config').then((result) => setGoogleEnabled(result.enabled)).catch(() => setGoogleEnabled(false));
   }, []);

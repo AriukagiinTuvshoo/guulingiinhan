@@ -31,17 +31,16 @@ export function BackendWakingBanner() {
         gap: 10,
         padding: '10px 18px',
         borderRadius: 999,
-        background: 'var(--card, #fffdf8)',
-        color: 'var(--hd, #24190d)',
-        border: '1.5px solid var(--gold, #c9962b)',
-        boxShadow: '0 10px 30px rgba(0, 0, 0, 0.18)',
+        background: 'var(--card)',
+        color: 'var(--hd)',
+        border: '1.5px solid var(--gold)',
         fontSize: 13,
         fontWeight: 600,
         maxWidth: 'calc(100vw - 24px)',
       }}
     >
       <span aria-hidden="true">⏳</span>
-      <span>Сервер амарч байгаад сэрж байна (~15–25 сек хүлээнэ үү)…</span>
+      <span>Сервер сэрж байна (~25–45 сек хүлээнэ үү)…</span>
     </div>
   );
 }

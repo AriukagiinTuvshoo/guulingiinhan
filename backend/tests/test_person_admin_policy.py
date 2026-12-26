@@ -3,13 +3,15 @@
 from uuid import UUID
 
 import pytest
-from conftest import register_verified
+from conftest import TEST_PASSWORD, register_verified
 from sqlalchemy import select
 
 from app.models import AdminGrant, FamilyMember, Lineage, Person, UserPersonLink
 
 
 def setup_records(client, database, *, role="owner", admin_role=None):
+    register_verified(client, f"creator-{role}-{admin_role or 'family'}@example.com")
+    creator_id = UUID(client.get("/api/v1/auth/me").json()["id"])
     register_verified(client, f"policy-{role}-{admin_role or 'family'}@example.com")
     user_id = UUID(client.get("/api/v1/auth/me").json()["id"])
     family_id = client.post("/api/v1/families", json={"name": "Local policy test"}).json()["id"]
@@ -17,6 +19,8 @@ def setup_records(client, database, *, role="owner", admin_role=None):
     own = client.post(endpoint, json={"first_name": "Own test profile", "birth_date": "1980-01-01"}).json()["id"]
     other = client.post(endpoint, json={"first_name": "Other test profile", "birth_date": "1980-01-01"}).json()["id"]
     with database() as db:
+        other_person = db.get(Person, UUID(other))
+        other_person.created_by = creator_id
         member = db.scalar(select(FamilyMember).where(FamilyMember.user_id == user_id, FamilyMember.family_id == UUID(family_id)))
         member.role = role
         db.add(UserPersonLink(user_id=user_id, person_id=UUID(own), linked_by=user_id))
@@ -90,3 +94,36 @@ def test_self_edit_does_not_allow_turning_profile_into_minor_without_guardian_sc
     endpoint = f"/api/v1/families/{family}/persons/{own}"
     assert client.patch(endpoint, json={"birth_date": "2020-01-01"}).status_code == 403
     assert client.get(endpoint).json()["birth_date"] == "1980-01-01"
+
+
+def test_creator_member_can_edit_own_created_relative_but_not_others(client, database):
+    register_verified(client, "other-member@example.com")
+    other_user_id = UUID(client.get("/api/v1/auth/me").json()["id"])
+
+    register_verified(client, "creator-member@example.com")
+    creator_id = UUID(client.get("/api/v1/auth/me").json()["id"])
+    family_id = client.post("/api/v1/families", json={"name": "Creator relative policy"}).json()["id"]
+    rel_id = client.post(
+        f"/api/v1/families/{family_id}/persons",
+        json={"first_name": "Created Sister", "birth_date": "1988-04-12"},
+    ).json()["id"]
+
+    with database() as db:
+        member = db.scalar(
+            select(FamilyMember).where(
+                FamilyMember.user_id == creator_id,
+                FamilyMember.family_id == UUID(family_id),
+            )
+        )
+        member.role = "member"
+        db.add(FamilyMember(family_id=UUID(family_id), user_id=other_user_id, role="member"))
+        db.commit()
+
+    rel_endpoint = f"/api/v1/families/{family_id}/persons/{rel_id}"
+    assert client.get(rel_endpoint).json()["can_edit_profile"] is True
+    assert client.patch(rel_endpoint, json={"first_name": "Edited Created Sister"}).status_code == 200
+
+    # Another plain member who did NOT create that relative cannot edit it
+    client.post("/api/v1/auth/login", json={"email": "other-member@example.com", "password": TEST_PASSWORD})
+    assert client.get(rel_endpoint).json()["can_edit_profile"] is False
+    assert client.patch(rel_endpoint, json={"first_name": "Should Be Blocked"}).status_code == 403

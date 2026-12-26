@@ -120,10 +120,13 @@ async function handleProxy(request: Request): Promise<Response> {
   }
 
   const upstreamContentType = (upstream.headers.get('content-type') || '').toLowerCase();
+  const renderRouting = (upstream.headers.get('x-render-routing') || '').toLowerCase();
   const isRenderColdStart =
-    (upstream.status === 502 || upstream.status === 503 || upstream.status === 504) &&
-    (upstream.headers.get('x-render-routing') === 'no-deploy' ||
-      !upstreamContentType.includes('application/json'));
+    (upstream.status === 429 && renderRouting.includes('hibernate')) ||
+    ((upstream.status === 502 || upstream.status === 503 || upstream.status === 504) &&
+      (renderRouting === 'no-deploy' ||
+        renderRouting.includes('hibernate') ||
+        !upstreamContentType.includes('application/json')));
   if (isRenderColdStart) {
     return new Response(
       JSON.stringify({
@@ -134,7 +137,7 @@ async function handleProxy(request: Request): Promise<Response> {
         status: 503,
         headers: {
           'content-type': 'application/json',
-          'retry-after': '5',
+          'retry-after': '7',
           'cache-control': 'no-store',
         },
       },
