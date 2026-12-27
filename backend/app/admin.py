@@ -895,9 +895,10 @@ def merge_duplicate_persons(
 
     # 2. Re-point ParentChildRelationship (deduplicating & skipping self-loops)
     moved_relationships = 0
-    existing_pc = set(
-        db.execute(select(ParentChildRelationship.parent_id, ParentChildRelationship.child_id)).all()
-    )
+    existing_pc: set[tuple[UUID, UUID]] = {
+        (p_id, c_id)
+        for p_id, c_id in db.execute(select(ParentChildRelationship.parent_id, ParentChildRelationship.child_id)).all()
+    }
     dup_pc_rows = db.scalars(
         select(ParentChildRelationship).where(
             or_(ParentChildRelationship.parent_id == dup.id, ParentChildRelationship.child_id == dup.id)
@@ -954,25 +955,30 @@ def merge_duplicate_persons(
         ev.person_id = primary.id
 
     # 6. Tags (Memory, Photo, Story, Archive)
-    moved_tags = 0
-    for tag_model, parent_col in (
-        (MemoryPersonTag, "memory_id"),
-        (PhotoPersonTag, "photo_id"),
-        (StoryPerson, "story_id"),
-        (ArchivePerson, "archive_id"),
-    ):
-        existing_parent_ids = set(
-            db.scalars(select(getattr(tag_model, parent_col)).where(tag_model.person_id == primary.id)).all()
+    def _merge_tag_rows(model_cls: object, parent_field: str) -> int:
+        from typing import Any
+
+        cls: Any = model_cls
+        existing_ids = set(
+            db.scalars(select(getattr(cls, parent_field)).where(cls.person_id == primary.id)).all()
         )
-        dup_tags = db.scalars(select(tag_model).where(tag_model.person_id == dup.id)).all()
-        for tag in dup_tags:
-            pid = getattr(tag, parent_col)
-            if pid in existing_parent_ids:
-                db.delete(tag)
+        moved = 0
+        for row in db.scalars(select(cls).where(cls.person_id == dup.id)).all():
+            pid = getattr(row, parent_field)
+            if pid in existing_ids:
+                db.delete(row)
             else:
-                tag.person_id = primary.id
-                existing_parent_ids.add(pid)
-                moved_tags += 1
+                row.person_id = primary.id
+                existing_ids.add(pid)
+                moved += 1
+        return moved
+
+    moved_tags = (
+        _merge_tag_rows(MemoryPersonTag, "memory_id")
+        + _merge_tag_rows(PhotoPersonTag, "photo_id")
+        + _merge_tag_rows(StoryPerson, "story_id")
+        + _merge_tag_rows(ArchivePerson, "archive_id")
+    )
 
     # 7. UserPersonLink (preserve primary's link if present; otherwise transfer dup's link)
     primary_upl = db.scalar(select(UserPersonLink).where(UserPersonLink.person_id == primary.id))
@@ -1001,9 +1007,10 @@ def merge_duplicate_persons(
         else:
             dup_sap.person_id = primary.id
 
-    existing_sar = set(
-        db.execute(select(SharedAncestryRelationship.parent_id, SharedAncestryRelationship.child_id)).all()
-    )
+    existing_sar: set[tuple[UUID, UUID]] = {
+        (p_id, c_id)
+        for p_id, c_id in db.execute(select(SharedAncestryRelationship.parent_id, SharedAncestryRelationship.child_id)).all()
+    }
     for sar in db.scalars(
         select(SharedAncestryRelationship).where(
             or_(SharedAncestryRelationship.parent_id == dup.id, SharedAncestryRelationship.child_id == dup.id)

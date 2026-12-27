@@ -370,7 +370,7 @@ def submit_onboarding_request(
     if existing_pending:
         raise HTTPException(status_code=409, detail="Таны баталгаажуулах хүсэлт аль хэдийн илгээгдсэн, админ шалгаж байна.")
 
-    payload_meta = {
+    payload_meta: dict[str, object] = {
         "branch_person_id": str(body.branch_person_id),
         "anchor_person_id": str(body.anchor_person_id),
         "user_note": (body.note or "").strip(),
@@ -497,7 +497,7 @@ def submit_relatives_request(
             detail="Таны өмнөх хүсэлт одоогоор админ эсвэл засагчийн хянаж буй төлөвт байна.",
         )
 
-    payload_meta = {
+    payload_meta: dict[str, object] = {
         "self_person_id": str(self_person.id),
         "user_note": (body.note or "").strip(),
         "relatives": _serialize_relatives_payload(body.relatives),
@@ -721,7 +721,7 @@ def submit_onboarding_correction_request(
     first_name = self_person.first_name if self_person else (parts[-1] if parts else "Гишүүн")
     last_name = self_person.last_name if self_person else (" ".join(parts[:-1]) if len(parts) > 1 else "")
 
-    payload_meta = {
+    payload_meta: dict[str, object] = {
         "branch_person_id": str(body.branch_person_id),
         "anchor_person_id": str(body.anchor_person_id),
         "user_note": (body.reason or "").strip(),

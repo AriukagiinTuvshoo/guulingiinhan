@@ -1374,7 +1374,7 @@ def revoke_other_sessions(
     if current_hash:
         stmt = stmt.where(UserSession.token_hash != current_hash)
     result = db.execute(stmt)
-    revoked_count = int(result.rowcount or 0)
+    revoked_count = int(getattr(result, "rowcount", 0) or 0)
     _audit_auth_event(db, user.id, "sessions.others_revoked", "user", user.id)
     db.commit()
     return RevokeOtherSessionsOut(revoked_count=revoked_count)

@@ -6,7 +6,7 @@ services:
     region: singapore
     rootDir: backend
     dockerfilePath: ./Dockerfile
-    healthCheckPath: /health/ready
+    healthCheckPath: /health
     envVars:
       - key: APP_ENV
         value: staging

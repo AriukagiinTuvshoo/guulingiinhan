@@ -143,17 +143,19 @@ def public_feed(
             .order_by(Photo.created_at.desc(), Photo.id.desc())
         ).all()
         for ph in all_mem_photos:
+            if ph.memory_id is None:
+                continue
             bucket = photos_by_memory.setdefault(ph.memory_id, [])
             if len(bucket) < 12:
                 bucket.append(ph)
 
-    story_bodies = (
-        dict(db.execute(select(Story.id, Story.body).where(Story.id.in_(story_ids))).all())
+    story_bodies: dict[UUID, str] = (
+        {sid: body for sid, body in db.execute(select(Story.id, Story.body).where(Story.id.in_(story_ids))).all()}
         if story_ids
         else {}
     )
-    archive_bodies = (
-        dict(db.execute(select(Archive.id, Archive.description).where(Archive.id.in_(archive_ids))).all())
+    archive_bodies: dict[UUID, str | None] = (
+        {aid: desc for aid, desc in db.execute(select(Archive.id, Archive.description).where(Archive.id.in_(archive_ids))).all()}
         if archive_ids
         else {}
     )
