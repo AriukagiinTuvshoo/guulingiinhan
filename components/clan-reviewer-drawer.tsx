@@ -180,9 +180,9 @@ export function ClanReviewerDrawer({
           overflow: 'hidden',
         }}
       >
-        <div className="tree-modal-head" style={{ borderBottom: '1px solid var(--border, rgba(128,128,128,0.2))' }}>
+        <div className="tree-modal-head" style={{ borderBottom: '1px solid var(--border, var(--review-divider))' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <ShieldCheck size={18} style={{ color: 'var(--gold, #c9962b)' }} />
+            <ShieldCheck size={18} style={{ color: 'var(--gold)' }} />
             <div>
               <h2 id="clan-reviewer-drawer-title" style={{ margin: 0, fontSize: 17 }}>
                 Хүсэлт хянах ({requests.length})
@@ -222,8 +222,8 @@ export function ClanReviewerDrawer({
               style={{
                 padding: '10px 12px',
                 borderRadius: 10,
-                background: 'rgba(180,35,24,0.12)',
-                border: '1px solid rgba(180,35,24,0.35)',
+                background: 'var(--review-error-bg)',
+                border: '1px solid var(--review-error-border)',
                 fontSize: 13,
               }}
             >
@@ -237,8 +237,8 @@ export function ClanReviewerDrawer({
               style={{
                 padding: '10px 12px',
                 borderRadius: 10,
-                background: 'rgba(22,163,74,0.12)',
-                border: '1px solid rgba(22,163,74,0.35)',
+                background: 'var(--review-success-bg)',
+                border: '1px solid var(--review-success-border)',
                 fontSize: 13,
               }}
             >
@@ -260,8 +260,8 @@ export function ClanReviewerDrawer({
                   style={{
                     padding: 14,
                     borderRadius: 14,
-                    border: '1px solid var(--border, rgba(128,128,128,0.25))',
-                    background: 'var(--bg, rgba(0,0,0,0.03))',
+                    border: '1px solid var(--border, var(--review-outline))',
+                    background: 'var(--bg)',
                     display: 'grid',
                     gap: 10,
                   }}
@@ -279,8 +279,8 @@ export function ClanReviewerDrawer({
                             fontWeight: 700,
                             padding: '2px 8px',
                             borderRadius: 999,
-                            background: isRelatives ? 'rgba(59,130,246,0.15)' : 'rgba(201,150,43,0.18)',
-                            color: isRelatives ? '#3b82f6' : 'var(--gold, #b45309)',
+                            background: isRelatives ? 'var(--review-info-bg)' : 'var(--lineage-gold-18)',
+                            color: isRelatives ? 'var(--review-info)' : 'var(--gold)',
                           }}
                         >
                           {isRelatives
@@ -313,8 +313,8 @@ export function ClanReviewerDrawer({
                       style={{
                         padding: '8px 10px',
                         borderRadius: 10,
-                        background: 'var(--card, rgba(255,255,255,0.04))',
-                        border: '1px solid var(--border, rgba(128,128,128,0.2))',
+                        background: 'var(--card)',
+                        border: '1px solid var(--border, var(--review-divider))',
                         fontSize: 12,
                         display: 'grid',
                         gap: 4,
@@ -328,7 +328,7 @@ export function ClanReviewerDrawer({
                               fontSize: 11,
                               padding: '1px 6px',
                               borderRadius: 6,
-                              background: 'rgba(128,128,128,0.14)',
+                              background: 'var(--review-neutral)',
                             }}
                           >
                             {RELATION_LABEL[r.relation] || r.relation}
@@ -338,7 +338,7 @@ export function ClanReviewerDrawer({
                             {r.first_name}
                           </strong>
                           {r.email && (
-                            <span style={{ color: 'var(--gold, #b45309)' }}>
+                            <span style={{ color: 'var(--gold)' }}>
                               ✉️ {r.email} (Автомат аккаунт үүснэ)
                             </span>
                           )}
@@ -367,7 +367,7 @@ export function ClanReviewerDrawer({
                     <button
                       type="button"
                       className="ui-btn"
-                      style={{ color: '#e11d48', borderColor: 'rgba(225,29,72,0.4)' }}
+                      style={{ color: 'var(--review-remove)', borderColor: 'var(--review-remove-border)' }}
                       disabled={Boolean(busyId)}
                       onClick={() => void handleReject(req, true)}
                     >

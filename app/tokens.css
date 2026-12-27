@@ -807,3 +807,67 @@ html[data-theme="dark"] .tree-action-pill[aria-pressed="true"] {
   color: var(--ui-accent-text);
 }
 
+/* Theme swatches stay fixed when the selected theme changes. */
+:root {
+  --preview-mn-sb: #4A2C19;
+  --preview-mn-bg: #F7F0E3;
+  --preview-mn-primary: #2F6B45;
+  --preview-mn-accent: #B88A2E;
+  --preview-blue-sb: #0F2B5B;
+  --preview-blue-bg: #F1F5FA;
+  --preview-blue-primary: #1B4FA0;
+  --preview-blue-accent: #B08A3C;
+  --preview-ger-sb: #1F5B3F;
+  --preview-ger-bg: #FBF1DC;
+  --preview-ger-primary: #C4501B;
+  --preview-ger-accent: #D9962B;
+  --preview-dark-sb: #0C0907;
+  --preview-dark-bg: #1E1813;
+  --preview-dark-primary: #E1B345;
+  --preview-dark-accent: #C99A2E;
+  --preview-paper-sb: #2A1B10;
+  --preview-paper-bg: #EFE2C4;
+  --preview-paper-primary: #9E2A22;
+  --preview-paper-accent: #8A6A33;
+}
+
+/* Family lineage, review and tree accents. */
+:root {
+  --published-bg: #163d2d;
+  --published-ink: #f5eedc;
+  --paper-white: #ffffff;
+  --review-remove: #e11d48;
+  --review-approved: #16a34a;
+  --review-pending: #d97706;
+  --review-info: #3b82f6;
+  --chat-error-ink: #912018;
+  --lineage-active-ink: #1a1207;
+  --foil-light: #ebd59a;
+  --foil-mid: #e1b345;
+  --foil-dark: #b88a2e;
+  --missing-page-border: #d8ccb4;
+  --review-divider: rgba(128,128,128,0.2);
+  --review-outline: rgba(128,128,128,0.25);
+  --review-neutral: rgba(128,128,128,0.14);
+  --quiz-alert-bg: rgba(158,42,34,0.08);
+  --quiz-alert-border: rgba(158,42,34,0.25);
+  --chat-error-bg: rgba(180,35,24,0.08);
+  --chat-error-border: rgba(180,35,24,0.25);
+  --review-error-bg: rgba(180,35,24,0.12);
+  --review-error-border: rgba(180,35,24,0.35);
+  --review-success-bg: rgba(22,163,74,0.12);
+  --review-success-border: rgba(22,163,74,0.35);
+  --review-remove-border: rgba(225,29,72,0.4);
+  --review-info-bg: rgba(59,130,246,0.15);
+  --lineage-gold-06: rgba(201,150,43,0.06);
+  --lineage-gold-10: rgba(201,150,43,0.10);
+  --lineage-gold-12: rgba(201,150,43,0.12);
+  --lineage-gold-14: rgba(201,150,43,0.14);
+  --lineage-gold-16: rgba(201,150,43,0.16);
+  --lineage-gold-18: rgba(201,150,43,0.18);
+  --lineage-gold-30: rgba(201,150,43,0.3);
+  --lineage-gold-35: rgba(201,150,43,0.35);
+  --shadow-black-04: rgba(0,0,0,0.04);
+  --shadow-black-06: rgba(0,0,0,0.06);
+  --shadow-black-08: rgba(0,0,0,0.08);
+}

@@ -201,8 +201,8 @@ export function ClanRelativesRequestModal({
             style={{
               padding: '10px 12px',
               borderRadius: 10,
-              background: 'rgba(201,150,43,0.10)',
-              border: '1px solid rgba(201,150,43,0.35)',
+              background: 'var(--lineage-gold-10)',
+              border: '1px solid var(--lineage-gold-35)',
               fontSize: 12.5,
               lineHeight: 1.55,
             }}
@@ -219,8 +219,8 @@ export function ClanRelativesRequestModal({
                 gap: 8,
                 padding: '10px 12px',
                 borderRadius: 10,
-                background: 'rgba(201,150,43,0.14)',
-                border: '1px solid var(--gold, #c9962b)',
+                background: 'var(--lineage-gold-14)',
+                border: '1px solid var(--gold)',
                 fontSize: 12.5,
               }}
             >
@@ -235,8 +235,8 @@ export function ClanRelativesRequestModal({
               style={{
                 padding: '10px 12px',
                 borderRadius: 10,
-                background: 'rgba(180,35,24,0.12)',
-                border: '1px solid rgba(180,35,24,0.35)',
+                background: 'var(--review-error-bg)',
+                border: '1px solid var(--review-error-border)',
                 fontSize: 13,
               }}
             >
@@ -253,8 +253,8 @@ export function ClanRelativesRequestModal({
                 gap: 8,
                 padding: '10px 12px',
                 borderRadius: 10,
-                background: 'rgba(22,163,74,0.12)',
-                border: '1px solid rgba(22,163,74,0.35)',
+                background: 'var(--review-success-bg)',
+                border: '1px solid var(--review-success-border)',
                 fontSize: 13,
               }}
             >
@@ -285,8 +285,8 @@ export function ClanRelativesRequestModal({
                 style={{
                   padding: 12,
                   borderRadius: 12,
-                  border: '1px solid var(--border, rgba(128,128,128,0.25))',
-                  background: 'var(--bg, rgba(0,0,0,0.03))',
+                  border: '1px solid var(--border, var(--review-outline))',
+                  background: 'var(--bg)',
                   display: 'grid',
                   gap: 10,
                 }}
@@ -303,7 +303,7 @@ export function ClanRelativesRequestModal({
                       style={{
                         background: 'transparent',
                         border: 'none',
-                        color: '#e11d48',
+                        color: 'var(--review-remove)',
                         cursor: 'pointer',
                         fontSize: 12,
                         display: 'inline-flex',
@@ -416,7 +416,7 @@ export function ClanRelativesRequestModal({
           </form>
 
           {myRequests.length > 0 && (
-            <div style={{ borderTop: '1px solid var(--border, rgba(128,128,128,0.2))', paddingTop: 10 }}>
+            <div style={{ borderTop: '1px solid var(--border, var(--review-divider))', paddingTop: 10 }}>
               <strong style={{ fontSize: 12.5, display: 'block', marginBottom: 6 }}>Миний илгээсэн хүсэлтүүд</strong>
               <div style={{ display: 'grid', gap: 6 }}>
                 {myRequests.slice(0, 5).map((item) => (
@@ -429,7 +429,7 @@ export function ClanRelativesRequestModal({
                       fontSize: 12,
                       padding: '6px 10px',
                       borderRadius: 8,
-                      background: 'var(--bg, rgba(0,0,0,0.03))',
+                      background: 'var(--bg)',
                     }}
                   >
                     <span>
@@ -440,10 +440,10 @@ export function ClanRelativesRequestModal({
                       style={{
                         color:
                           item.status === 'approved'
-                            ? '#16a34a'
+                            ? 'var(--review-approved)'
                             : item.status === 'rejected'
-                              ? '#e11d48'
-                              : '#d97706',
+                              ? 'var(--review-remove)'
+                              : 'var(--review-pending)',
                       }}
                     >
                       {item.status === 'approved' ? 'Батлагдсан' : item.status === 'rejected' ? 'Татгалзсан' : 'Хүлээгдэж буй'}

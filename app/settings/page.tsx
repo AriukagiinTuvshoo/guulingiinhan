@@ -374,7 +374,7 @@ function SettingsContent() {
 
   function selectTheme(next: AppTheme) {
     setActiveTheme(next);
-    document.documentElement.dataset.th = next;
+    document.documentElement.setAttribute('data-th', next);
     document.documentElement.setAttribute('data-theme', next === 'dark' ? 'dark' : 'light');
     try {
       localStorage.setItem('gth', next);

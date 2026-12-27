@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import {
   Archive,
   ArrowLeft,
@@ -238,6 +238,80 @@ function auditActionLabel(action: string) {
 
 function auditTargetLabel(targetType: string) {
   return AUDIT_TARGET_LABELS[targetType] || targetType;
+}
+
+function FamilyAdminGate() {
+  const id = useSearchParams().get('family');
+  return id ? <FamilyAdminHome key={id} id={id} /> : <AccessDenied />;
+}
+
+function AccessDenied() {
+  return <div className="adv3-content"><div className="hush-empty">
+    <h2>Удирдах эрх шаардлагатай</h2>
+    <p>Та өөрийн гэр бүлийн мэдээллийг ургийн модноос харж болно.</p>
+    <Link href="/tree" className="adv3-btn is-primary">Ургийн мод руу буцах</Link>
+  </div></div>;
+}
+
+type FamilyAccess = { owner: boolean; scopes: string[] };
+type FamilyEvent = { id: string; action: string; created_at: string };
+const familyTools = [
+  ['people', 'manage_people', 'Хүмүүс'],
+  ['members', 'manage_members', 'Гишүүд ба урилга'],
+  ['content', 'manage_content', 'Агуулга'],
+  ['settings', 'manage_settings', 'Гэр бүлийн тохиргоо'],
+  ['trash', 'manage_trash', 'Хогийн сав'],
+  ['permissions', 'owner', 'Админ эрх'],
+] as const;
+
+function FamilyAdminHome({ id }: { id: string }) {
+  const [access, setAccess] = useState<FamilyAccess>();
+  const [events, setEvents] = useState<FamilyEvent[]>();
+  const [error, setError] = useState('');
+  const family = encodeURIComponent(id);
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    async function load() {
+      const root = `/families/${family}`;
+      const rights = await api<FamilyAccess>(`${root}/admin-access`, { signal });
+      if (signal.aborted) return;
+      setAccess(rights);
+      if (rights.scopes.includes('view_audit')) {
+        const rows = await api<FamilyEvent[]>(`${root}/audit`, { signal });
+        if (!signal.aborted) setEvents(rows);
+      }
+    }
+    void load().catch((err) => {
+      if (signal.aborted) return;
+      if (err instanceof ApiError && [403, 404].includes(err.status)) setAccess({ owner: false, scopes: [] });
+      else setError('Мэдээллийг ачаалж чадсангүй. Дахин оролдоно уу.');
+    });
+    return () => controller.abort();
+  }, [family]);
+  if (!access) return error ? <p role="alert">{error}</p> : <p role="status">Эрх шалгаж байна…</p>;
+  if (!access.owner && !access.scopes.length) return <AccessDenied />;
+  return <main className="admin-console">
+    <header className="admin-console__header">
+      <h1>Удирдлага</h1>
+      <Link href={`/tree?family=${family}`}>Ургийн мод</Link>
+    </header>
+    <section className="admin-console__content">
+      <nav className="family-admin-tools" aria-label="Гэр бүлийн удирдлага">
+        {familyTools.filter(([, scope]) => scope === 'owner' ? access.owner : access.scopes.includes(scope))
+          .map(([path, , label]) => <Link key={path} href={`/admin/${path}?family=${family}`}>{label}</Link>)}
+      </nav>
+      <h2>Үйлдлийн бүртгэл</h2>
+      {error ? <p role="alert">{error}</p> : !access.scopes.includes('view_audit')
+        ? <p>Үйлдлийн бүртгэл харах эрхгүй.</p>
+        : !events ? <p role="status">Ачаалж байна…</p>
+        : !events.length ? <p>Бүртгэл алга.</p>
+        : <ul className="admin-console__audit">{events.map(row => <li key={row.id}>
+          <strong>{auditActionLabel(row.action)}</strong>
+          <time dateTime={row.created_at}>{new Date(row.created_at).toLocaleString('mn-MN')}</time>
+        </li>)}</ul>}
+    </section>
+  </main>;
 }
 
 export default function AdminV3Workspace() {
@@ -1342,19 +1416,7 @@ export default function AdminV3Workspace() {
     </div>;
   }
 
-  if (!adminIdentity) {
-    return (
-      <div className="adv3-content">
-        <div className="hush-empty">
-          <h2>Зөвхөн Ерөнхий Админы хэсэг</h2>
-          <p>Энэ удирдлагын төвд зөвхөн системийн Ерөнхий Админ хандах эрхтэй. Та өөрийн гэр бүлийн хүмүүсээ Удмын мод дээрээсээ удирдана уу.</p>
-          <Link href="/tree" className="adv3-btn is-primary" style={{ marginTop: 12 }}>
-            ← Удмын мод руу буцах
-          </Link>
-        </div>
-      </div>
-    );
-  }
+  if (!adminIdentity) return <FamilyAdminGate />;
 
   if (!families.length) {
     return (
@@ -2562,8 +2624,8 @@ export default function AdminV3Workspace() {
                       padding: '10px 14px',
                       borderRadius: 10,
                       marginBottom: 14,
-                      background: donationForm.is_published ? '#163d2d' : 'var(--bg)',
-                      color: donationForm.is_published ? '#f5eedc' : 'var(--gt)',
+                      background: donationForm.is_published ? 'var(--published-bg)' : 'var(--bg)',
+                      color: donationForm.is_published ? 'var(--published-ink)' : 'var(--gt)',
                       border: '1px solid var(--goldl)',
                       display: 'flex',
                       justifyContent: 'space-between',

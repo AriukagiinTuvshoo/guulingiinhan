@@ -729,3 +729,23 @@ html[data-theme="kheer"] {
     padding: 10px 14px;
   }
 }
+
+.family-admin-tools {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 12px;
+  margin-bottom: 28px;
+}
+.family-admin-tools a {
+  padding: 18px;
+  border: 1px solid var(--adm-border);
+  border-radius: 12px;
+  color: var(--adm-text);
+  background: var(--adm-surface);
+  text-decoration: none;
+  font-weight: 600;
+}
+.family-admin-tools a:is(:hover,:focus-visible) {
+  background: var(--adm-pri);
+  color: var(--adm-pri-c);
+}

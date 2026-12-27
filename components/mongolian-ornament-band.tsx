@@ -22,7 +22,7 @@ export function MongolianOrnamentBand({ className = '' }: { className?: string }
           <path
             d="M2 16V2h26v11H10V7h10"
             fill="none"
-            stroke="var(--gold, #B88A2E)"
+            stroke="var(--gold)"
             strokeWidth="1.8"
           />
         </pattern>
@@ -49,8 +49,8 @@ export function UlziiKnot({
         width="24"
         height="24"
         transform="rotate(45)"
-        fill="var(--card, #FFFBF2)"
-        stroke="var(--gold, #B88A2E)"
+        fill="var(--card)"
+        stroke="var(--gold)"
         strokeWidth="2"
       />
       <rect
@@ -60,10 +60,10 @@ export function UlziiKnot({
         height="10"
         transform="rotate(45)"
         fill="none"
-        stroke="var(--gold, #B88A2E)"
+        stroke="var(--gold)"
         strokeWidth="1.5"
       />
-      <circle r="2.3" fill="var(--gold, #B88A2E)" />
+      <circle r="2.3" fill="var(--gold)" />
     </g>
   );
 }

@@ -53,7 +53,10 @@ export function VoiceDictateButton({
   const [hint, setHint] = useState('');
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const onTranscriptRef = useRef(onTranscript);
-  onTranscriptRef.current = onTranscript;
+
+  useEffect(() => {
+    onTranscriptRef.current = onTranscript;
+  }, [onTranscript]);
 
   useEffect(() => {
     setSupported(Boolean(getSpeechRecognitionCtor()));

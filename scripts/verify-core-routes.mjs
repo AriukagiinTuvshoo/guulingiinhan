@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 
-const routes = ['/', '/login', '/register', '/password-reset', '/dashboard', '/admin', '/admin/ancestry', '/ancestry', '/ancestry/connect', '/tree', '/search', '/relationships', '/people', '/profile', '/stories', '/stories/new', '/memories', '/memories/new', '/archives', '/archives/new', '/community', '/news', '/settings', '/activities', '/families', '/onboarding', '/invite'];
+const routes = ['/', '/login', '/register', '/password-reset', '/dashboard', '/admin', '/admin/ancestry', '/admin/console', '/admin/content', '/admin/members',
+  '/admin/overview', '/admin/people', '/admin/permissions', '/admin/settings', '/admin/trash',
+  '/account/security', '/chat', '/email-verification', '/tree', '/search', '/relationships', '/people', '/profile', '/stories', '/stories/new', '/memories', '/memories/new', '/archives', '/archives/new', '/community', '/news', '/settings', '/activities', '/families', '/onboarding', '/invite'];
 const port = await new Promise((resolve, reject) => {
   const server = createServer();
   server.once('error', reject);
@@ -38,6 +40,11 @@ try {
     assert.match(html, /<html[^>]+lang="mn"/, `${route} did not render the Mongolian app shell`);
     assert.ok(html.length > 1000, `${route} rendered an empty page`);
     process.stdout.write(`PASS ${route}\n`);
+  }
+  // Retired standalone ancestry screens must not expose a second join flow.
+  for (const path of ['/ancestry', '/ancestry/connect', '/families/clan']) {
+    const response = await fetch(`http://127.0.0.1:${port}${path}`, { redirect: 'manual' });
+    assert.equal(response.status, 404, `${path} should be retired`);
   }
 } finally {
   child.kill();

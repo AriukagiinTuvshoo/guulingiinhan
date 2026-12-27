@@ -223,9 +223,9 @@ export default function GoldenHeritageTree({
                   x2="0"
                   y2={Math.max(layout.height, 1)}
                 >
-                  <stop offset="0%" stopColor="#EBD59A" />
-                  <stop offset="45%" stopColor="#E1B345" />
-                  <stop offset="100%" stopColor="#B88A2E" />
+                  <stop offset="0%" stopColor="var(--foil-light)" />
+                  <stop offset="45%" stopColor="var(--foil-mid)" />
+                  <stop offset="100%" stopColor="var(--foil-dark)" />
                 </linearGradient>
               </defs>
 

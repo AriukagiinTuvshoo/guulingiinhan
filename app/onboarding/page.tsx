@@ -605,7 +605,7 @@ export default function OnboardingPage() {
         )}
 
         {error && (
-              <div role="alert" style={{ padding: '10px 14px', borderRadius: 10, background: 'rgba(180,35,24,0.12)', border: '1px solid rgba(180,35,24,0.35)', marginBottom: 14, fontSize: 13 }}>
+              <div role="alert" style={{ padding: '10px 14px', borderRadius: 10, background: 'var(--review-error-bg)', border: '1px solid var(--review-error-border)', marginBottom: 14, fontSize: 13 }}>
                 {error}
               </div>
             )}
@@ -675,8 +675,8 @@ export default function OnboardingPage() {
   if (status?.pending_request) {
     return (
       <main style={{ minHeight: '100dvh', background: 'var(--bg)', color: 'var(--ink)', padding: '24px 16px', display: 'grid', placeItems: 'center' }}>
-        <div style={{ width: '100%', maxWidth: 560, background: 'var(--card)', border: '1px solid var(--border)', borderRadius: 24, padding: '32px 28px', textAlign: 'center', boxShadow: '0 12px 40px rgba(0,0,0,0.08)' }}>
-          <div style={{ width: 64, height: 64, borderRadius: '50%', background: 'rgba(201,150,43,0.14)', border: '1px solid var(--gold)', display: 'grid', placeItems: 'center', margin: '0 auto 16px', color: 'var(--gold)' }}>
+        <div style={{ width: '100%', maxWidth: 560, background: 'var(--card)', border: '1px solid var(--border)', borderRadius: 24, padding: '32px 28px', textAlign: 'center', boxShadow: '0 12px 40px var(--shadow-black-08)' }}>
+          <div style={{ width: 64, height: 64, borderRadius: '50%', background: 'var(--lineage-gold-14)', border: '1px solid var(--gold)', display: 'grid', placeItems: 'center', margin: '0 auto 16px', color: 'var(--gold)' }}>
             <Clock size={30} />
           </div>
           <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.14em', textTransform: 'uppercase', color: 'var(--gold)' }}>
@@ -739,7 +739,7 @@ export default function OnboardingPage() {
         </div>
 
         {status?.last_rejected && (
-          <div role="alert" style={{ padding: '12px 16px', borderRadius: 12, background: 'rgba(180,35,24,0.12)', border: '1px solid rgba(180,35,24,0.35)', color: 'var(--ink)', marginBottom: 16, fontSize: 13 }}>
+          <div role="alert" style={{ padding: '12px 16px', borderRadius: 12, background: 'var(--review-error-bg)', border: '1px solid var(--review-error-border)', color: 'var(--ink)', marginBottom: 16, fontSize: 13 }}>
             <strong>Өмнөх хүсэлт татгалзагдсан:</strong> {status.last_rejected.review_note || 'Мэдээллээ нягтлаад дахин илгээнэ үү.'}
           </div>
         )}
@@ -800,7 +800,7 @@ export default function OnboardingPage() {
         )}
 
         {error && (
-          <div role="alert" style={{ padding: '12px 16px', borderRadius: 12, background: 'rgba(180,35,24,0.12)', border: '1px solid rgba(180,35,24,0.35)', color: 'var(--ink)', marginBottom: 16, fontSize: 13 }}>
+          <div role="alert" style={{ padding: '12px 16px', borderRadius: 12, background: 'var(--review-error-bg)', border: '1px solid var(--review-error-border)', color: 'var(--ink)', marginBottom: 16, fontSize: 13 }}>
             {error}
           </div>
         )}
@@ -829,8 +829,8 @@ export default function OnboardingPage() {
                   padding: '10px 8px',
                   borderRadius: 12,
                   border: active ? '1.5px solid var(--gold)' : '1px solid var(--border)',
-                  background: active ? 'var(--gold)' : done ? 'rgba(201,150,43,0.12)' : 'var(--card)',
-                  color: active ? '#1a1207' : 'var(--ink)',
+                  background: active ? 'var(--gold)' : done ? 'var(--lineage-gold-12)' : 'var(--card)',
+                  color: active ? 'var(--lineage-active-ink)' : 'var(--ink)',
                   fontWeight: active || done ? 700 : 500,
                   fontSize: 12,
                   cursor: 'pointer',
@@ -844,7 +844,7 @@ export default function OnboardingPage() {
           })}
         </div>
 
-        <form className="lineage-quiz" onSubmit={submitGuided} style={{ background: 'var(--card)', border: '1px solid var(--border)', borderRadius: 20, padding: '24px 20px', boxShadow: '0 8px 30px rgba(0,0,0,0.06)' }}>
+        <form className="lineage-quiz" onSubmit={submitGuided} style={{ background: 'var(--card)', border: '1px solid var(--border)', borderRadius: 20, padding: '24px 20px', boxShadow: '0 8px 30px var(--shadow-black-06)' }}>
           {/* STEP 1: Choose Branch */}
           {step === 1 && (
             <div>
@@ -868,7 +868,7 @@ export default function OnboardingPage() {
                         padding: '18px 14px',
                         borderRadius: 16,
                         border: selected ? '2px solid var(--gold)' : '1px solid var(--border)',
-                        background: selected ? 'rgba(201,150,43,0.14)' : 'var(--bg)',
+                        background: selected ? 'var(--lineage-gold-14)' : 'var(--bg)',
                         color: 'var(--ink)',
                         cursor: 'pointer',
                         textAlign: 'left',
@@ -911,7 +911,7 @@ export default function OnboardingPage() {
                         borderRadius: 14,
                         border: selected ? '2px solid var(--gold)' : '1px solid var(--border)',
                         background: selected ? 'var(--gold)' : 'var(--bg)',
-                        color: selected ? '#1a1207' : 'var(--ink)',
+                        color: selected ? 'var(--lineage-active-ink)' : 'var(--ink)',
                         fontWeight: 700,
                         fontSize: 15,
                         cursor: 'pointer',
@@ -972,7 +972,7 @@ export default function OnboardingPage() {
                             padding: '3px 9px',
                             borderRadius: 999,
                             border: isCurrentAnchor ? '1.5px solid var(--gold)' : '1px solid var(--border)',
-                            background: isCurrentAnchor ? 'rgba(201,150,43,0.18)' : 'var(--card)',
+                            background: isCurrentAnchor ? 'var(--lineage-gold-18)' : 'var(--card)',
                             color: 'var(--ink)',
                             fontWeight: isCurrentAnchor ? 700 : 500,
                             cursor: 'pointer',
@@ -989,7 +989,7 @@ export default function OnboardingPage() {
                 {!showFlatList ? (
                   <div style={{ display: 'grid', gap: 12 }}>
                     {claimedGen <= 3 ? (
-                      <div style={{ padding: '12px 14px', borderRadius: 12, background: 'rgba(201,150,43,0.10)', border: '1px solid rgba(201,150,43,0.35)', fontSize: 13 }}>
+                      <div style={{ padding: '12px 14px', borderRadius: 12, background: 'var(--lineage-gold-10)', border: '1px solid var(--lineage-gold-35)', fontSize: 13 }}>
                         Та <strong>3-р үе</strong> тул <strong>{selectedBranch?.name} (2-р үе)</strong>-ийн хүүхэд болж шууд холбогдоно.
                       </div>
                     ) : (
@@ -1032,7 +1032,7 @@ export default function OnboardingPage() {
                                         padding: '10px 12px',
                                         borderRadius: 12,
                                         border: picked ? '2px solid var(--gold)' : '1px solid var(--border)',
-                                        background: picked ? 'rgba(201,150,43,0.16)' : 'var(--card)',
+                                        background: picked ? 'var(--lineage-gold-16)' : 'var(--card)',
                                         color: 'var(--ink)',
                                         textAlign: 'left',
                                         cursor: 'pointer',
@@ -1056,7 +1056,7 @@ export default function OnboardingPage() {
                                 padding: '9px 12px',
                                 borderRadius: 10,
                                 border: anchorId === parentId ? '1.5px solid var(--gold)' : '1px dashed var(--gold)',
-                                background: anchorId === parentId ? 'rgba(201,150,43,0.18)' : 'rgba(201,150,43,0.06)',
+                                background: anchorId === parentId ? 'var(--lineage-gold-18)' : 'var(--lineage-gold-06)',
                                 color: 'var(--ink)',
                                 fontSize: 12.5,
                                 fontWeight: 600,
@@ -1093,7 +1093,7 @@ export default function OnboardingPage() {
                               padding: '10px 12px',
                               borderRadius: 12,
                               border: selected ? '2px solid var(--gold)' : '1px solid var(--border)',
-                              background: selected ? 'rgba(201,150,43,0.16)' : 'var(--bg)',
+                              background: selected ? 'var(--lineage-gold-16)' : 'var(--bg)',
                               color: 'var(--ink)',
                               textAlign: 'left',
                               cursor: 'pointer',
@@ -1109,7 +1109,7 @@ export default function OnboardingPage() {
                 )}
 
                 {selectedAnchor && (
-                  <div style={{ marginTop: 10, padding: '10px 12px', borderRadius: 10, background: 'rgba(201,150,43,0.10)', border: '1px solid rgba(201,150,43,0.3)', fontSize: 12.5 }}>
+                  <div style={{ marginTop: 10, padding: '10px 12px', borderRadius: 10, background: 'var(--lineage-gold-10)', border: '1px solid var(--lineage-gold-30)', fontSize: 12.5 }}>
                     Сонгосон тулгуур: <strong>{selectedAnchor.name} ({selectedAnchor.generation}-р үе)</strong>
                     {selectedAnchor.generation < claimedGen - 1 && (
                       <span> · Таныг холбоход {missing} үе дутуу байна. Дараагийн алхамд нэрсийг оруулна уу.</span>
@@ -1206,7 +1206,7 @@ export default function OnboardingPage() {
                               : (claimedGen - 1) + '-р үе · Нөгөө эцэг эсвэл эх'
                             : '#' + (idx + 1) + ' · ' + RELATION_LABELS[rel.relation]}
                         </strong>
-                        <button type="button" onClick={() => removeRelative(rel.key)} style={{ background: 'transparent', border: 'none', color: '#e11d48', cursor: 'pointer', fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                        <button type="button" onClick={() => removeRelative(rel.key)} style={{ background: 'transparent', border: 'none', color: 'var(--review-remove)', cursor: 'pointer', fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                           <Trash2 size={14} /> Хасах
                         </button>
                       </div>

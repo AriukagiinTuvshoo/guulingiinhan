@@ -47,7 +47,7 @@ export function FamilyRemindersCard({
         background: 'var(--card, var(--bg))',
         padding: compact ? '10px 14px' : '16px 18px',
         marginBottom: compact ? 12 : 20,
-        boxShadow: '0 4px 16px rgba(0, 0, 0, 0.04)',
+        boxShadow: '0 4px 16px var(--shadow-black-04)',
       }}
     >
       <div

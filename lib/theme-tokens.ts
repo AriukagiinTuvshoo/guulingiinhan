@@ -97,3 +97,78 @@ export const PRINT_EXPORT_COLORS = {
   royalBorder: '#2b4772',
   badgeDark: '#1c2b24',
 } as const;
+
+// Standalone family-book HTML and SVG exports cannot inherit the app stylesheet.
+export type BookTheme = 'gold_foil' | 'parchment' | 'emerald' | 'obsidian';
+
+export const BOOK_PALETTES: Record<
+  BookTheme,
+  {
+    label: string;
+    bg: string;
+    pageCard: string;
+    coverBg: string;
+    coverInk: string;
+    accent: string;
+    border: string;
+    ink: string;
+    muted: string;
+    sealBg: string;
+  }
+> = {
+  gold_foil: {
+    label: '👑 Алтлаг дэвсгэр',
+    bg: '#F4E6C2',
+    pageCard: '#FCF4DE',
+    coverBg: 'linear-gradient(155deg, #2C1E0E 0%, #171007 52%, #2B1D0D 100%)',
+    coverInk: '#F7E7BE',
+    accent: '#E1B345',
+    border: '#B88A2E',
+    ink: '#31200E',
+    muted: '#7A5A17',
+    sealBg: '#9E2A22',
+  },
+  parchment: {
+    label: '📜 Нарлаг шаазан',
+    bg: '#F7F0E3',
+    pageCard: '#FFFBF2',
+    coverBg: 'linear-gradient(165deg, #4A2C19 0%, #2D1A0E 100%)',
+    coverInk: '#F7F0E3',
+    accent: '#EBD59A',
+    border: '#B88A2E',
+    ink: '#3B2415',
+    muted: '#7A5A17',
+    sealBg: '#9E2A22',
+  },
+  emerald: {
+    label: '🌲 Хаш ногоон',
+    bg: '#FBF1DC',
+    pageCard: '#FFF9EC',
+    coverBg: 'linear-gradient(165deg, #1F5B3F 0%, #0F3423 100%)',
+    coverInk: '#FBF1DC',
+    accent: '#EBD59A',
+    border: '#2F6B45',
+    ink: '#2A1B10',
+    muted: '#6F5326',
+    sealBg: '#9E2A22',
+  },
+  obsidian: {
+    label: '✨ Өлзий алтан',
+    bg: '#EFE2C4',
+    pageCard: '#F8EDD3',
+    coverBg: 'linear-gradient(165deg, #14100D 0%, #090705 100%)',
+    coverInk: '#F1E3BE',
+    accent: '#E1B345',
+    border: '#C99A2E',
+    ink: '#2A1B10',
+    muted: '#6F5326',
+    sealBg: '#9E2A22',
+  },
+};
+
+export const BOOK_PRINT = {
+  goldInset: 'rgba(225, 179, 69, 0.1)',
+  goldRule: 'rgba(225, 179, 69, 0.45)',
+  paper: '#FFFBF2',
+  contrast: '#fff',
+} as const;

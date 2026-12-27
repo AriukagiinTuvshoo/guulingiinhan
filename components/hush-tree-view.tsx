@@ -96,10 +96,7 @@ export default function HushTreeView({
     const focalSpouse = focalSpouseId ? byId.get(focalSpouseId) ?? null : null;
 
     // Parents of focal
-    let parentIds = parentsOf.get(focal.id) ?? [];
-    if (parentIds.length === 0 && focalSpouse) {
-      // If focal has no parents, check spouse's parents only if needed? No, keep focal's true parents.
-    }
+    const parentIds = parentsOf.get(focal.id) ?? [];
     let parents = parentIds.map((id) => byId.get(id)!).filter(Boolean);
     if (side === 'paternal') {
       const dads = parents.filter((p) => isMale(p));
@@ -196,17 +193,18 @@ export default function HushTreeView({
   const totalMidW =
     midSlotsRaw.reduce((acc, s) => acc + s.width, 0) + Math.max(0, midSlotsRaw.length - 1) * 28;
   let mx = CX - totalMidW / 2;
-  const midSlots: MidSlot[] = midSlotsRaw.map((s) => {
+  const midSlots: MidSlot[] = [];
+  for (const s of midSlotsRaw) {
     const cx = mx + s.width / 2;
     mx += s.width + 28;
-    return {
+    midSlots.push({
       person: s.person,
       spouse: s.spouse,
       cx,
       x1: s.spouse ? cx - 44 : cx,
       x2: s.spouse ? cx + 44 : undefined,
-    };
-  });
+    });
+  }
   const focalSlot = midSlots.find((s) => s.person.id === focal.id) ?? midSlots[0];
 
   // Position children row
@@ -295,7 +293,7 @@ export default function HushTreeView({
         {medal && (
           <g transform={`translate(${x - R + 4}, ${y - R + 6})`}>
             <circle r="10" fill="var(--gold)" stroke="var(--card)" strokeWidth="1.4" />
-            <text textAnchor="middle" y="3.5" fontSize="9" fontWeight="700" fill="#fff">
+            <text textAnchor="middle" y="3.5" fontSize="9" fontWeight="700" fill="var(--paper-white)">
               ★
             </text>
           </g>

@@ -52,11 +52,11 @@ export default function MongolianZodiacCard({
               fontFamily: '"Noto Sans Mongolian", "Mongolian Baiti", serif',
               fontSize: '20px',
               lineHeight: 1.2,
-              color: 'var(--ui-accent-text, #8a6a27)',
+              color: 'var(--ui-accent-text)',
               padding: '6px 10px',
               borderRadius: '8px',
-              border: '1px solid var(--ui-accent-border, #d8cda9)',
-              background: 'var(--ui-accent-soft, #faf5e8)',
+              border: '1px solid var(--ui-accent-border)',
+              background: 'var(--ui-accent-soft)',
               minHeight: '56px',
               display: 'flex',
               alignItems: 'center',
@@ -77,9 +77,9 @@ export default function MongolianZodiacCard({
             padding: '12px 14px',
             marginBottom: '14px',
             borderRadius: '10px',
-            border: '1px solid var(--ui-accent-border, #d7c093)',
-            background: 'var(--ui-accent-soft, #f3e9d4)',
-            color: 'var(--ui-accent-text, #7a5920)',
+            border: '1px solid var(--ui-accent-border)',
+            background: 'var(--ui-accent-soft)',
+            color: 'var(--ui-accent-text)',
           }}
         >
           <Award size={22} aria-hidden="true" style={{ flexShrink: 0 }} />
@@ -101,17 +101,17 @@ export default function MongolianZodiacCard({
               gap: '12px',
               padding: '12px 14px',
               borderRadius: '10px',
-              border: '1px solid var(--ui-border, #e2d9c8)',
-              background: 'var(--ui-surface-subtle, #faf6ee)',
+              border: '1px solid var(--ui-border)',
+              background: 'var(--ui-surface-subtle)',
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <Sparkles size={18} style={{ color: 'var(--ui-accent, #9a7432)', flexShrink: 0 }} aria-hidden="true" />
+              <Sparkles size={18} style={{ color: 'var(--ui-accent)', flexShrink: 0 }} aria-hidden="true" />
               <div>
-                <strong style={{ display: 'block', fontSize: '14px', color: 'var(--ui-text, #1f1c18)' }}>
+                <strong style={{ display: 'block', fontSize: '14px', color: 'var(--ui-text)' }}>
                   {zodiac.zodiacFull}
                 </strong>
-                <span style={{ fontSize: '12px', color: 'var(--ui-text-secondary, #4a433a)' }}>
+                <span style={{ fontSize: '12px', color: 'var(--ui-text-secondary)' }}>
                   {zodiac.birthYear} оны билгийн жил · {zodiac.element} махбод
                   {isAlive ? ` · Билгийн нас ${zodiac.lunarAge}` : ''}
                 </span>
@@ -124,8 +124,8 @@ export default function MongolianZodiacCard({
                   fontWeight: 600,
                   padding: '4px 9px',
                   borderRadius: '6px',
-                  border: '1px solid var(--ui-border, #ddd2be)',
-                  color: 'var(--ui-text-muted, #736a5d)',
+                  border: '1px solid var(--ui-border)',
+                  color: 'var(--ui-text-muted)',
                   whiteSpace: 'nowrap',
                 }}
               >
@@ -144,8 +144,8 @@ export default function MongolianZodiacCard({
                 alignItems: 'center',
                 padding: '14px',
                 borderRadius: '10px',
-                border: '1px solid var(--ui-border, #e2d9c8)',
-                background: 'var(--ui-surface-subtle, #faf6ee)',
+                border: '1px solid var(--ui-border)',
+                background: 'var(--ui-surface-subtle)',
               }}
             >
               <svg
@@ -156,8 +156,8 @@ export default function MongolianZodiacCard({
                 aria-label={`Суудлын хүрд: ${zodiac.suudal}`}
                 style={{ display: 'block', margin: '0 auto' }}
               >
-                <circle cx="60" cy="60" r="54" fill="none" stroke="var(--ui-border-strong, #c5b69c)" strokeWidth="1" />
-                <circle cx="60" cy="60" r="24" fill="var(--ui-surface, #fffdf9)" stroke="var(--ui-accent-border, #d7c093)" strokeWidth="1.2" />
+                <circle cx="60" cy="60" r="54" fill="none" stroke="var(--ui-border-strong)" strokeWidth="1" />
+                <circle cx="60" cy="60" r="24" fill="var(--ui-surface)" stroke="var(--ui-accent-border)" strokeWidth="1.2" />
                 {SUUDAL_WHEEL.map((seat, idx) => {
                   const startAngle = ((idx * 45 - 112.5) * Math.PI) / 180;
                   const endAngle = (((idx + 1) * 45 - 112.5) * Math.PI) / 180;
@@ -179,8 +179,8 @@ export default function MongolianZodiacCard({
                     <g key={seat}>
                       <path
                         d={`M ${x1} ${y1} A ${rOut} ${rOut} 0 0 1 ${x2} ${y2} L ${x3} ${y3} A ${rIn} ${rIn} 0 0 0 ${x4} ${y4} Z`}
-                        fill={isActive ? 'var(--ui-primary, #1e3d2f)' : 'transparent'}
-                        stroke="var(--ui-border, #ddd2be)"
+                        fill={isActive ? 'var(--ui-primary)' : 'transparent'}
+                        stroke="var(--ui-border)"
                         strokeWidth="0.9"
                       />
                       <text
@@ -190,7 +190,7 @@ export default function MongolianZodiacCard({
                         dominantBaseline="central"
                         fontSize="7.2"
                         fontWeight={isActive ? '700' : '500'}
-                        fill={isActive ? 'var(--ui-primary-contrast, #faf6ee)' : 'var(--ui-text-secondary, #4a433a)'}
+                        fill={isActive ? 'var(--ui-primary-contrast)' : 'var(--ui-text-secondary)'}
                       >
                         {seat.slice(0, 5)}
                       </text>
@@ -203,7 +203,7 @@ export default function MongolianZodiacCard({
                   textAnchor="middle"
                   fontSize="13"
                   fontWeight="700"
-                  fill="var(--ui-text, #1f1c18)"
+                  fill="var(--ui-text)"
                 >
                   {zodiac.lunarAge}
                 </text>
@@ -212,7 +212,7 @@ export default function MongolianZodiacCard({
                   y="68"
                   textAnchor="middle"
                   fontSize="7"
-                  fill="var(--ui-text-muted, #736a5d)"
+                  fill="var(--ui-text-muted)"
                 >
                   нас
                 </text>
@@ -220,18 +220,18 @@ export default function MongolianZodiacCard({
 
               <div style={{ display: 'grid', gap: '5px' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <Compass size={15} style={{ color: 'var(--ui-accent, #9a7432)' }} aria-hidden="true" />
-                  <strong style={{ fontSize: '15px', color: 'var(--ui-text, #1f1c18)' }}>
+                  <Compass size={15} style={{ color: 'var(--ui-accent)' }} aria-hidden="true" />
+                  <strong style={{ fontSize: '15px', color: 'var(--ui-text)' }}>
                     {zodiac.suudal} суудал
                   </strong>
-                  <span style={{ fontSize: '11.5px', color: 'var(--ui-accent-text, #7a5920)', fontWeight: 600 }}>
+                  <span style={{ fontSize: '11.5px', color: 'var(--ui-accent-text)', fontWeight: 600 }}>
                     ({SUUDAL_MEANINGS[zodiac.suudal].direction})
                   </span>
                 </div>
-                <p style={{ margin: 0, fontSize: '12.5px', lineHeight: 1.55, color: 'var(--ui-text-secondary, #4a433a)' }}>
+                <p style={{ margin: 0, fontSize: '12.5px', lineHeight: 1.55, color: 'var(--ui-text-secondary)' }}>
                   {zodiac.suudalExplanation} {SUUDAL_MEANINGS[zodiac.suudal].note}.
                 </p>
-                <p style={{ margin: 0, fontSize: '12px', color: 'var(--ui-text-muted, #736a5d)' }}>
+                <p style={{ margin: 0, fontSize: '12px', color: 'var(--ui-text-muted)' }}>
                   Ирэх Цагаан сараас: <strong>{zodiac.nextSuudal} суудал</strong> · Энэ жил: {zodiac.currentYearZodiac}
                 </p>
               </div>

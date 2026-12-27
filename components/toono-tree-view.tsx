@@ -1,5 +1,6 @@
 'use client';
 
+import { BOOK_PRINT } from '../lib/theme-tokens';
 import { useMemo, useRef, useState } from 'react';
 import { Compass, Download, Languages, RotateCw } from 'lucide-react';
 import { personName, TreeData, TreePerson } from '../lib/api';
@@ -194,7 +195,7 @@ export default function ToonoTreeView({
     const clone = svgRef.current.cloneNode(true) as SVGSVGElement;
     clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
     const style = getComputedStyle(document.documentElement);
-    const bg = style.getPropertyValue('--card').trim() || '#FFFBF2';
+    const bg = style.getPropertyValue('--card').trim() || BOOK_PRINT.paper;
     const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
     rect.setAttribute('width', '100%');
     rect.setAttribute('height', '100%');
@@ -217,7 +218,7 @@ export default function ToonoTreeView({
     const clone = svgRef.current.cloneNode(true) as SVGSVGElement;
     clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
     const style = getComputedStyle(document.documentElement);
-    const bg = style.getPropertyValue('--card').trim() || '#FFFBF2';
+    const bg = style.getPropertyValue('--card').trim() || BOOK_PRINT.paper;
     const svgStr = new XMLSerializer().serializeToString(clone);
     const img = new Image();
     const blob = new Blob([svgStr], { type: 'image/svg+xml;charset=utf-8' });

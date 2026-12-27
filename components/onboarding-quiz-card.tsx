@@ -199,9 +199,9 @@ export default function OnboardingQuizCard({
             padding: '10px 14px',
             borderRadius: 12,
             marginBottom: 14,
-            background: 'rgba(158, 42, 34, 0.08)',
-            border: '1px solid rgba(158, 42, 34, 0.25)',
-            color: 'var(--red, #9e2a22)',
+            background: 'var(--quiz-alert-bg)',
+            border: '1px solid var(--quiz-alert-border)',
+            color: 'var(--red)',
             fontSize: 13,
           }}
         >
@@ -220,8 +220,8 @@ export default function OnboardingQuizCard({
               gap: 12,
               padding: 14,
               borderRadius: 14,
-              background: 'var(--ui-bg, #f7f0e3)',
-              border: '1px solid var(--ui-border, #ebd59a)',
+              background: 'var(--ui-bg)',
+              border: '1px solid var(--ui-border)',
               marginBottom: 14,
             }}
           >
@@ -340,9 +340,9 @@ export default function OnboardingQuizCard({
               style={{
                 padding: '10px 12px',
                 borderRadius: 12,
-                border: '1px solid var(--ui-border-strong, #b88a2e)',
-                background: 'var(--ui-bg, #f7f0e3)',
-                color: 'var(--ui-text, #3b2415)',
+                border: '1px solid var(--ui-border-strong)',
+                background: 'var(--ui-bg)',
+                color: 'var(--ui-text)',
                 fontSize: 13.5,
                 resize: 'vertical',
               }}

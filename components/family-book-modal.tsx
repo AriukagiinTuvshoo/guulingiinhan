@@ -1,5 +1,6 @@
 'use client';
 
+import { BOOK_PALETTES, BOOK_PRINT, type BookTheme } from '../lib/theme-tokens';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { BookOpen, Check, Eye, Languages, Printer, Sparkles, X } from 'lucide-react';
 import {
@@ -21,73 +22,6 @@ export interface FamilyBookModalProps {
   family: Family | null;
   tree: TreeData | null;
 }
-
-type BookTheme = 'gold_foil' | 'parchment' | 'emerald' | 'obsidian';
-
-const THEME_PALETTE: Record<
-  BookTheme,
-  {
-    label: string;
-    bg: string;
-    pageCard: string;
-    coverBg: string;
-    coverInk: string;
-    accent: string;
-    border: string;
-    ink: string;
-    muted: string;
-    sealBg: string;
-  }
-> = {
-  gold_foil: {
-    label: '👑 Алтлаг дэвсгэр',
-    bg: '#F4E6C2',
-    pageCard: '#FCF4DE',
-    coverBg: 'linear-gradient(155deg, #2C1E0E 0%, #171007 52%, #2B1D0D 100%)',
-    coverInk: '#F7E7BE',
-    accent: '#E1B345',
-    border: '#B88A2E',
-    ink: '#31200E',
-    muted: '#7A5A17',
-    sealBg: '#9E2A22',
-  },
-  parchment: {
-    label: '📜 Нарлаг шаазан',
-    bg: '#F7F0E3',
-    pageCard: '#FFFBF2',
-    coverBg: 'linear-gradient(165deg, #4A2C19 0%, #2D1A0E 100%)',
-    coverInk: '#F7F0E3',
-    accent: '#EBD59A',
-    border: '#B88A2E',
-    ink: '#3B2415',
-    muted: '#7A5A17',
-    sealBg: '#9E2A22',
-  },
-  emerald: {
-    label: '🌲 Хаш ногоон',
-    bg: '#FBF1DC',
-    pageCard: '#FFF9EC',
-    coverBg: 'linear-gradient(165deg, #1F5B3F 0%, #0F3423 100%)',
-    coverInk: '#FBF1DC',
-    accent: '#EBD59A',
-    border: '#2F6B45',
-    ink: '#2A1B10',
-    muted: '#6F5326',
-    sealBg: '#9E2A22',
-  },
-  obsidian: {
-    label: '✨ Өлзий алтан',
-    bg: '#EFE2C4',
-    pageCard: '#F8EDD3',
-    coverBg: 'linear-gradient(165deg, #14100D 0%, #090705 100%)',
-    coverInk: '#F1E3BE',
-    accent: '#E1B345',
-    border: '#C99A2E',
-    ink: '#2A1B10',
-    muted: '#6F5326',
-    sealBg: '#9E2A22',
-  },
-};
 
 function escapeHtml(raw: string): string {
   return raw
@@ -204,7 +138,7 @@ export function FamilyBookModal({ isOpen, onClose, family, tree }: FamilyBookMod
 
   if (!isOpen || !family) return null;
 
-  const palette = THEME_PALETTE[theme];
+  const palette = BOOK_PALETTES[theme];
   const peopleCount = tree?.persons.length ?? 0;
   const marriageCount = tree?.marriages.length ?? 0;
   const livingCount = (tree?.persons ?? []).filter((p) => p.is_alive).length;
@@ -301,7 +235,7 @@ export function FamilyBookModal({ isOpen, onClose, family, tree }: FamilyBookMod
       const nm = u.p.first_name || '?';
       const w = Math.max(48, nm.length * 6.5 + 14);
       svg += `<circle cx="${x}" cy="${y}" r="${r}" fill="${u.p.gender === 'male' ? palette.border : palette.bg}" stroke="${palette.border}" stroke-width="1.8"/>`;
-      svg += `<text x="${x}" y="${y + 5}" text-anchor="middle" font-family="Philosopher,serif" font-weight="700" font-size="${u.g === 1 ? 15 : 12}" fill="${u.p.gender === 'male' ? '#fff' : palette.ink}">${escapeHtml(nm[0].toUpperCase())}</text>`;
+      svg += `<text x="${x}" y="${y + 5}" text-anchor="middle" font-family="Philosopher,serif" font-weight="700" font-size="${u.g === 1 ? 15 : 12}" fill="${u.p.gender === 'male' ? BOOK_PRINT.contrast : palette.ink}">${escapeHtml(nm[0].toUpperCase())}</text>`;
       svg += `<rect x="${x - w / 2}" y="${y + r - 2}" width="${w}" height="17" rx="8.5" fill="${palette.pageCard}" stroke="${palette.border}" stroke-width="1.1"/>`;
       svg += `<text x="${x}" y="${y + r + 10}" text-anchor="middle" font-family="Philosopher,serif" font-weight="700" font-size="10" fill="${palette.ink}">${escapeHtml(nm)}</text>`;
     });
@@ -491,7 +425,7 @@ export function FamilyBookModal({ isOpen, onClose, family, tree }: FamilyBookMod
       text-align: center;
       position: relative;
       page-break-after: always;
-      box-shadow: inset 0 0 0 10px rgba(225, 179, 69, 0.1);
+      box-shadow: inset 0 0 0 10px ${BOOK_PRINT.goldInset};
     }
     .cover-eyebrow {
       font-size: 11px;
@@ -528,8 +462,8 @@ export function FamilyBookModal({ isOpen, onClose, family, tree }: FamilyBookMod
       grid-template-columns: repeat(3, 1fr);
       gap: 22px;
       padding: 14px 26px;
-      border-top: 1px solid rgba(225, 179, 69, 0.45);
-      border-bottom: 1px solid rgba(225, 179, 69, 0.45);
+      border-top: 1px solid ${BOOK_PRINT.goldRule};
+      border-bottom: 1px solid ${BOOK_PRINT.goldRule};
     }
     .cover-stats strong {
       display: block;
@@ -543,7 +477,7 @@ export function FamilyBookModal({ isOpen, onClose, family, tree }: FamilyBookMod
       padding: 6px 16px;
       border: 2px solid ${palette.sealBg};
       background: ${palette.sealBg};
-      color: #FFFBF2;
+      color: ${BOOK_PRINT.paper};
       font-size: 11px;
       font-weight: 700;
       letter-spacing: 0.16em;
@@ -567,7 +501,7 @@ export function FamilyBookModal({ isOpen, onClose, family, tree }: FamilyBookMod
     .entry-main { flex: 1; }
     .entry-index {
       width: 24px; height: 24px; border-radius: 50%;
-      background: ${palette.border}; color: #fff;
+      background: ${palette.border}; color: ${BOOK_PRINT.contrast};
       font-family: "Philosopher", serif; font-size: 12px; font-weight: 700;
       display: grid; place-items: center; flex: none;
     }
@@ -598,7 +532,7 @@ export function FamilyBookModal({ isOpen, onClose, family, tree }: FamilyBookMod
       float: left;
       line-height: 0.88;
       padding: 4px 8px 0 0;
-      color: #9E2A22;
+      color: ${palette.sealBg};
       font-weight: 700;
     }
     .alkhan-band { display: block; opacity: 0.88; }
@@ -678,7 +612,7 @@ export function FamilyBookModal({ isOpen, onClose, family, tree }: FamilyBookMod
             justifyContent: 'space-between',
             gap: '12px',
             marginBottom: '16px',
-            borderBottom: '1.5px solid var(--goldl, #EBD59A)',
+            borderBottom: '1.5px solid var(--goldl)',
             paddingBottom: '14px',
           }}
         >
@@ -689,7 +623,7 @@ export function FamilyBookModal({ isOpen, onClose, family, tree }: FamilyBookMod
                 fontSize: '11px',
                 fontWeight: 700,
                 letterSpacing: '0.14em',
-                color: 'var(--gt, #7A5A17)',
+                color: 'var(--gt)',
                 textTransform: 'uppercase',
               }}
             >
@@ -706,7 +640,7 @@ export function FamilyBookModal({ isOpen, onClose, family, tree }: FamilyBookMod
             aria-label="Цонх хаах"
             style={{
               background: 'transparent',
-              border: '1.5px solid var(--goldl, #EBD59A)',
+              border: '1.5px solid var(--goldl)',
               borderRadius: '50%',
               width: 34,
               height: 34,
@@ -765,7 +699,7 @@ export function FamilyBookModal({ isOpen, onClose, family, tree }: FamilyBookMod
                 padding: '3px 10px',
                 borderRadius: 4,
                 background: palette.sealBg,
-                color: '#fff',
+                color: 'var(--paper-white)',
                 fontSize: 9,
                 letterSpacing: '0.14em',
                 fontWeight: 700,
@@ -803,7 +737,7 @@ export function FamilyBookModal({ isOpen, onClose, family, tree }: FamilyBookMod
                 Хэвлэлийн загвар (4 төрөл)
               </span>
               <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                {(Object.keys(THEME_PALETTE) as BookTheme[]).map((key) => (
+                {(Object.keys(BOOK_PALETTES) as BookTheme[]).map((key) => (
                   <button
                     key={key}
                     type="button"
@@ -814,13 +748,13 @@ export function FamilyBookModal({ isOpen, onClose, family, tree }: FamilyBookMod
                       fontSize: '12.5px',
                       fontWeight: 600,
                       cursor: 'pointer',
-                      border: theme === key ? '2px solid #B88A2E' : '1px solid var(--goldl, #EBD59A)',
+                      border: theme === key ? '2px solid var(--foil-dark)' : '1px solid var(--goldl)',
                       background: theme === key ? 'var(--gold-soft)' : 'transparent',
                       color: 'var(--hd)',
                     }}
                   >
                     {theme === key && <Check size={12} style={{ display: 'inline', marginRight: 4 }} />}
-                    {THEME_PALETTE[key].label}
+                    {BOOK_PALETTES[key].label}
                   </button>
                 ))}
               </div>
@@ -830,7 +764,7 @@ export function FamilyBookModal({ isOpen, onClose, family, tree }: FamilyBookMod
               style={{
                 padding: '10px 12px',
                 borderRadius: '12px',
-                border: '1px solid var(--goldl, #EBD59A)',
+                border: '1px solid var(--goldl)',
                 background: 'var(--bg2)',
                 display: 'grid',
                 gap: '6px',

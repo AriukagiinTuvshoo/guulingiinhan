@@ -340,6 +340,22 @@ export default function AppShell({ children }: { children: ReactNode }) {
     [families, scopedFamilyId],
   );
 
+  const [delegatedFamily, setDelegatedFamily] = useState('');
+  const activeId = currentFamily?.id;
+  const isOwner = currentFamily?.role === 'owner';
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    setDelegatedFamily('');
+    if (activeId && !isGlobalAdmin && !isOwner) {
+      void api<{ scopes: string[] }>(`/families/${encodeURIComponent(activeId)}/admin-access`, { signal })
+        .then(({ scopes }) => { if (!signal.aborted && scopes.length) setDelegatedFamily(activeId); })
+        .catch(() => { /* Leave privileged navigation hidden when access is unknown. */ });
+    }
+    return () => controller.abort();
+  }, [activeId, isGlobalAdmin, isOwner]);
+  const canManage = isGlobalAdmin || isOwner || Boolean(activeId && delegatedFamily === activeId);
+
   // The signed-in person's portrait is their visible identity throughout the app.
   // A profile being viewed or edited by an admin must never become their avatar.
   const portraitIdentity = user?.person_id && currentFamily
@@ -682,7 +698,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
                   Миний профайл
                 </Link>
               ) : null}
-              {isGlobalAdmin ? (
+              {canManage ? (
                 <Link
                   role="menuitem"
                   className="app-shell__account-admin-link"
@@ -817,7 +833,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
             </div>
 
             <div className="app-shell__sidebar-footer">
-              {isGlobalAdmin && (
+              {canManage && (
                 <Link href={familyHref('/admin', currentFamily?.id ?? null)} onClick={() => setMobileOpen(false)}>
                   <ShieldCheck size={16} /> Удирдлагын төв
                 </Link>
