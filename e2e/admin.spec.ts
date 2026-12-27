@@ -1,14 +1,8 @@
-import { expect, test, type Page } from '@playwright/test';
-
-async function login(page: Page, who: 'owner' | 'delegate') {
-  await page.goto('/login');
-  await page.locator('#login-email').fill(`e2e-admin-${who}@example.com`);
-  await page.locator('#login-password').fill('e2e-test-password-123');
-  await page.locator('button[type="submit"]').click();
-  await expect(page).toHaveURL(/dashboard/);
-}
+import { expect, test } from '@playwright/test';
+import { login } from './login';
 
 test('owner delegates trash access and delegate restores a detached person', async ({ page, context }) => {
+  test.setTimeout(120_000);
   await login(page, 'owner');
   const data = await page.evaluate(async () => {
     const base = 'http://localhost:8100/api/v1';

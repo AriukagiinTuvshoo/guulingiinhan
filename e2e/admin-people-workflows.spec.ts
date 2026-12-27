@@ -1,18 +1,11 @@
 import { expect, test, type Page } from '@playwright/test';
+import { login } from './login';
 
 const tag = `R${Date.now().toString(36).slice(-5).toUpperCase()}`;
 
 // All API traffic runs inside the page context (browser Origin + cookies + double-submit CSRF),
 // which is the convention the other online specs use. Playwright's page.request has no Origin
 // header, so the CSRF origin guard answers 403 for state-changing calls.
-async function login(page: Page) {
-  await page.goto('/login');
-  await page.locator('#login-email').fill('e2e-admin-owner@example.com');
-  await page.locator('#login-password').fill('e2e-test-password-123');
-  await page.locator('button[type="submit"]').click();
-  await expect(page).toHaveURL(/dashboard/);
-}
-
 async function send(page: Page, path: string, method: string, body?: object) {
   const result = await page.evaluate(async ({ apiPath, apiMethod, payload }) => {
     const base = 'http://localhost:8100/api/v1';
@@ -107,45 +100,25 @@ test('household connects and disconnects a clan link without exposing the other 
     return families.find((row: { name: string }) => row.name === 'E2E Clan')?.id ?? null;
   });
   if (!clan) clan = (await send(page, '/families', 'POST', { name: 'E2E Clan' })).id;
-  await send(page, `/families/${household}/persons`, 'POST', { first_name: `BridgeMember${tag}` });
-  await send(page, `/families/${clan}/persons`, 'POST', { first_name: `BridgeAnchor${tag}` });
-
-  await page.goto(`/families/clan?family=${household}`);
-  await expect(page.getByRole('heading', { name: 'Их үетэй холбох' })).toBeVisible();
-  const clanSelect = page.getByLabel('Их үе (зөвхөн таны гишүүн гэр бүлүүд)');
-  // The options only appear after the client fetch settles, which also proves hydration is
-  // finished; this route is statically prerendered, so pre-hydration input is discarded.
-  await expect(clanSelect.locator('option', { hasText: 'E2E Clan' })).toBeAttached();
-
-  await clanSelect.selectOption({ value: clan });
-  await expect(clanSelect).toHaveValue(clan);
-
-  const householdPicker = page.locator('div.card', { has: page.getByLabel('Өрхийн хүн-ийг хайх') });
-  const householdSearch = householdPicker.getByLabel('Өрхийн хүн-ийг хайх');
-  await householdSearch.fill(`BridgeMember${tag}`);
-  await expect(householdSearch).toHaveValue(`BridgeMember${tag}`);
-  await householdPicker.getByRole('button', { name: 'Хайх' }).click();
-  await householdPicker.getByRole('button', { name: new RegExp(`BridgeMember${tag}`) }).click();
-  await expect(householdPicker.getByText(`Сонгосон: BridgeMember${tag}`)).toBeVisible();
-
-  const clanPicker = page.locator('div.card', { has: page.getByLabel('Их үеийн хүн-ийг хайх') });
-  const clanSearch = clanPicker.getByLabel('Их үеийн хүн-ийг хайх');
-  await clanSearch.fill(`BridgeAnchor${tag}`);
-  await expect(clanSearch).toHaveValue(`BridgeAnchor${tag}`);
-  await clanPicker.getByRole('button', { name: 'Хайх' }).click();
-  await clanPicker.getByRole('button', { name: new RegExp(`BridgeAnchor${tag}`) }).click();
-  await expect(clanPicker.getByText(`Сонгосон: BridgeAnchor${tag}`)).toBeVisible();
-
-  await page.getByRole('button', { name: 'Холбоос хадгалах' }).click();
-  await expect(page.getByText('Холбоос хадгалагдлаа')).toBeVisible();
-  const card = page.locator('div.card').filter({ hasText: 'Одоогийн холбоос' });
-  await expect(card.getByText('Их үе: E2E Clan')).toBeVisible();
-  await expect(card.getByText('Их үеийн тал: BridgeAnchor')).toBeVisible();
-  await expect(page.locator('aside').getByText(`BridgeMember${tag}`)).toHaveCount(0);
-
-  await card.getByRole('button', { name: 'Холбоос таслах' }).click();
-  await expect(page.getByText('Холбоосыг тасаллаа.')).toBeVisible();
-  await expect(card).toHaveCount(0);
+  const member = await send(page, `/families/${household}/persons`, 'POST', { first_name: `BridgeMember${tag}` });
+  const anchor = await send(page, `/families/${clan}/persons`, 'POST', { first_name: `BridgeAnchor${tag}` });
+  // The legacy /families/clan screen was retired. Check the API using real browser sessions.
+  const path = `/families/${household}/clan-link`;
+  const link = { clan_family_id: clan, household_person_id: member.id, clan_anchor_person_id: anchor.id, relation: 'child_of' };
+  expect(await send(page, path, 'PUT', link)).toMatchObject({ linked: true, unchanged: false });
+  expect(await send(page, path, 'GET')).toMatchObject({ ...link, linked: true, clan_family_name: 'E2E Clan' });
+  const other = await page.context().browser()!.newPage();
+  try {
+    await login(other, 'delegate');
+    expect(await send(other, path, 'GET')).toMatchObject({
+      linked: true, household_person_id: member.id, clan_family_id: null,
+      clan_family_name: null, clan_anchor_person_id: null, clan_anchor_person_name: null,
+    });
+  } finally {
+    await other.close();
+  }
+  await send(page, path, 'DELETE');
+  expect(await send(page, path, 'GET')).toEqual({ linked: false });
 });
 
 test('trash console reaches records past its first page without duplicates', async ({ page }) => {

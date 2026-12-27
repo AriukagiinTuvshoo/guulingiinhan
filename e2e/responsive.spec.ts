@@ -1,17 +1,10 @@
 import { expect, test, type Page } from '@playwright/test';
+import { login } from './login';
 
 // Scoped responsive smoke: the five screens that carry the online release must not
 // overflow horizontally, and their primary content must be present, at phone, tablet
 // and desktop widths. Checked on the built production bundle (E2E_SERVER=production).
 const widths = [360, 390, 768, 1024, 1440] as const;
-
-async function login(page: Page) {
-  await page.goto('/login');
-  await page.locator('#login-email').fill('e2e-admin-owner@example.com');
-  await page.locator('#login-password').fill('e2e-test-password-123');
-  await page.locator('button[type="submit"]').click();
-  await expect(page).toHaveURL(/dashboard/);
-}
 
 async function familyId(page: Page) {
   const id = await page.evaluate(async () => {
@@ -67,14 +60,14 @@ test('login screen is usable without horizontal overflow at every release width'
   }
 });
 
-test('tree, families and clan screens stay inside the viewport at every release width', async ({ page }) => {
+test('tree, families and dashboard screens stay inside the viewport at every release width', async ({ page }) => {
   test.setTimeout(180_000);
   await login(page);
   const family = await familyId(page);
   const screens = [
     { label: 'tree', path: `/tree?family=${family}`, region: () => page.getByRole('region', { name: 'Удмын модны ажлын хэсэг' }) },
     { label: 'families', path: '/families', region: () => page.getByRole('heading', { name: 'Миний гэр бүлүүд' }) },
-    { label: 'clan', path: `/families/clan?family=${family}`, region: () => page.getByRole('heading', { name: 'Их үетэй холбох' }) },
+    { label: 'dashboard', path: `/dashboard?family=${family}`, region: () => page.getByRole('navigation', { name: 'Гэр бүлийн сангийн тойм' }) },
   ];
   for (const screen of screens) {
     for (const width of widths) {

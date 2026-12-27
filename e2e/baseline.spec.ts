@@ -18,10 +18,13 @@ test('login form sends cross-origin CSRF token and handles invalid credentials',
 });
 
 test('admin audit page does not expose family data to an anonymous visitor', async ({ page }) => {
+  const denied = page.waitForResponse(response => response.url().endsWith('/admin/me'));
   await page.goto('/admin');
-  await expect(page.getByRole('heading', { name: 'Үйлдлийн бүртгэл' })).toBeVisible();
-  await expect(page.locator('.admin-console [role="alert"]')).toContainText('Нэвтрэх шаардлагатай.');
-  await expect(page.locator('.admin-console__audit li')).toHaveCount(0);
+  await expect(page).toHaveURL(/\/login$/);
+  expect((await denied).status()).toBe(401);
+  await expect(page.locator('#login-email')).toBeVisible();
+  await expect(page.getByText('E2E Family')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Удмын сангийн тойм' })).toHaveCount(0);
 });
 
 test('cross-origin token endpoint exposes header and rejects missing token', async ({ page }) => {

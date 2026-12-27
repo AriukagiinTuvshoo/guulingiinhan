@@ -1,13 +1,10 @@
 import { expect, test } from '@playwright/test';
+import { login } from './login';
 
 test('mobile member sees the family directory, tree and story after online mutations', async ({ page }) => {
   test.setTimeout(60_000);
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/login');
-  await page.locator('#login-email').fill('e2e-admin-owner@example.com');
-  await page.locator('#login-password').fill('e2e-test-password-123');
-  await page.locator('button[type="submit"]').click();
-  await expect(page).toHaveURL(/dashboard/);
+  await login(page);
   const family = await page.evaluate(async () => {
     const base = 'http://localhost:8100/api/v1';
     const families = await (await fetch(`${base}/families`, { credentials: 'include' })).json();
@@ -31,6 +28,7 @@ test('mobile member sees the family directory, tree and story after online mutat
   await expect(page.getByRole('link', { name: /OnlineUpdated профайлыг нээх/ })).toBeVisible();
   await page.goto(`/tree?family=${family}`);
   await expect(page.getByRole('region', { name: 'Удмын модны ажлын хэсэг' })).toBeVisible();
+  await page.getByRole('button', { name: /Хайлт & Салбар/ }).click();
   await page.getByLabel('Гэр бүлийн хүн хайх').fill('OnlineUpdated');
   await page.getByRole('region', { name: 'Хайлтын үр дүн' }).getByRole('button', { name: /OnlineUpdated/ }).click();
   await expect(page.getByRole('button', { name: 'OnlineUpdated хүнийг сонгох' })).toBeVisible();
