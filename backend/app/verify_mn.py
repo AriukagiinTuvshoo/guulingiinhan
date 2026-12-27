@@ -3,6 +3,7 @@
 Users send SMS; this provider never sends login codes. Unsigned callbacks and
 client-supplied SMS text are never accepted as proof. Only server-side status is.
 """
+import secrets
 from datetime import UTC, datetime
 from typing import Literal, Protocol
 from uuid import UUID
@@ -44,12 +45,20 @@ class VerifyMNProvider:
             raise HTTPException(422, "Verify.MN-д Монголын утасны дугаар ашиглана уу.")
         try:
             with httpx.Client(timeout=8, follow_redirects=False, trust_env=False) as client:
-                response = client.post(
-                    "https://api.verify.mn/sessions",
-                    headers={"Authorization": f"Bearer {self._api_key}"},
-                    json={"phone": phone[4:], "text": text},
-                )
-                response.raise_for_status()
+                for attempt in range(3):
+                    response = client.post(
+                        "https://api.verify.mn/sessions",
+                        headers={"Authorization": f"Bearer {self._api_key}"},
+                        json={"phone": phone[4:], "text": text},
+                    )
+                    if response.status_code == 409 and attempt < 2:
+                        error = response.json()
+                        if isinstance(error, dict) and error.get("code") == "Conflict":
+                            # An active session already uses this phone and text.
+                            text = f"{(int(text) + 1 + secrets.randbelow(999_999)) % 1_000_000:06d}"
+                            continue
+                    response.raise_for_status()
+                    break
                 result = ProviderSession.model_validate(response.json())
             if result.phone != phone[4:] or result.text != text or result.expiresAt.tzinfo is None:
                 raise ValueError("Provider session mismatch")

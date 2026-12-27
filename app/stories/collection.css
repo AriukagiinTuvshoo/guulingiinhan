@@ -1,0 +1,302 @@
+/* Shared list views. Keep the editors and document detail routes independent. */
+.family-collection:is(.stories-page, .archive-page, .memories-page) {
+  --sheet-line: color-mix(in srgb, var(--ink) 14%, transparent);
+  --sheet-muted: color-mix(in srgb, var(--ink) 76%, var(--card));
+  --sheet-title: var(--font-noto-serif, Georgia), serif;
+  background: transparent;
+  color: var(--ink);
+  padding: 8px clamp(12px, 2.5vw, 34px) 56px;
+}
+.family-collection > section {
+  width: min(1180px, 100%);
+  container-type: inline-size;
+}
+.family-collection :is(.collection-back, .memories-breadcrumb, .archive-breadcrumb) {
+  margin: 0 0 8px;
+}
+.family-collection nav:first-child a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--pr);
+  text-decoration: none;
+}
+.family-collection nav:first-child a:hover { text-decoration: underline; }
+.family-collection :is(.stories-heading, .archive-hero, .memories-hero) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  margin: 0 0 16px;
+  border: none;
+  border-radius: 22px;
+  padding: clamp(22px, 4cqi, 48px);
+  color: #fff9eb;
+  background: linear-gradient(98deg, #0b2a23 3%, #0a3028e6 37%, #102d26a6 77%, #112b24bf),
+    url('/heritage-steppe.webp') center 46% / cover;
+}
+.family-collection.memories-page .memories-hero {
+  background-image: linear-gradient(98deg, #0b2a23 3%, #0a3028ed 37%, #102d26a6 77%, #112b24bf),
+    url('/heritage-valley.webp');
+}
+.family-collection > section > header > div { min-width: 0; }
+.family-collection > section > header h1 {
+  font: 400 clamp(28px, 4cqi, 48px)/1.2 var(--sheet-title);
+  color: inherit;
+  letter-spacing: -.035em;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.family-collection > section > header p:first-child {
+  color: #f6d18e;
+  margin: 0 0 10px;
+  font: 700 12px/1.6 system-ui, sans-serif;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
+}
+.family-collection > section > header p:last-child {
+  margin: 12px 0 0;
+  max-width: 48ch;
+  color: #f5f1e6;
+  font-size: 15px;
+  line-height: 1.6;
+  text-wrap: pretty;
+}
+.family-collection :is(.stories-actions, .archive-hero-actions, .memories-hero-actions) {
+  display: grid;
+  gap: 12px;
+  flex: 0 0 216px;
+  align-items: stretch;
+}
+.family-collection > section > header label {
+  display: grid;
+  color: #fff9eb;
+  font-size: 14px;
+  gap: 6px;
+  min-width: 0;
+}
+.family-collection > section > header label > span { color: #fff9eb; }
+.family-collection > section > header select {
+  min-width: 0;
+  height: 46px;
+  width: 100%;
+  color: #102e26;
+  background-color: #fffbf2;
+  border-radius: 10px;
+  font-size: 16px;
+  text-overflow: ellipsis;
+}
+.family-collection > section > header :is(.button.primary, .memories-primary, .archive-primary) {
+  color: #102e26;
+  background: #f6d18e;
+  border: 1px solid #f6d18e;
+  border-radius: 12px;
+  font-size: 15px;
+  font-weight: 700;
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 46px;
+}
+.family-collection > section > header :is(.button.primary, .memories-primary, .archive-primary):hover {
+  background: #ffebba;
+}
+.family-collection :is(.stories-toolbar, .heritage-filters, .archive-filters) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 14px;
+  padding: 18px;
+  background: var(--card);
+  border: 1px solid var(--sheet-line);
+  border-radius: 16px;
+  margin: 18px 0;
+  box-shadow: none;
+}
+.family-collection :is(.stories-toolbar, .heritage-filters, .archive-filters) label {
+  display: grid;
+  gap: 8px;
+  color: var(--sheet-muted);
+  font-size: 14px;
+  font-weight: 600;
+  margin: 0;
+  min-width: 0;
+  flex: 1 1 142px;
+}
+.family-collection :is(.stories-toolbar, .heritage-filters, .archive-filters) > label:first-child {
+  flex: 4 1 220px;
+}
+.family-collection :is(.stories-toolbar, .heritage-filters, .archive-filters) :is(input, select) {
+  min-height: 46px;
+  border: 1px solid var(--sheet-line);
+  border-radius: 10px;
+  padding: 8px 12px;
+  background-color: color-mix(in srgb, var(--bg) 60%, var(--card));
+  color: var(--ink);
+  font: 400 16px/1.4 system-ui, sans-serif;
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
+}
+.family-collection :is(.collection-search-actions, .archive-filter-actions) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.family-collection :is(.collection-search-actions, .archive-filter-actions, .heritage-filters) > button {
+  flex: 1 0 auto;
+  min-height: 46px;
+  padding-inline: 18px;
+  border-radius: 10px;
+  border: 1px solid var(--sheet-line);
+  color: var(--ink);
+  background: var(--card);
+  font-size: 14px;
+  font-weight: 600;
+}
+.family-collection :is(.collection-search-actions, .archive-filter-actions, .heritage-filters) > button[type=submit] {
+  color: var(--pt);
+  background: var(--pr);
+}
+.family-collection :is(.archive-card, .memory-card, .archive-state, .memory-state, .stories-state),
+.family-collection .story-grid.story-timeline .story-card {
+  background: var(--card);
+  color: var(--ink);
+  border: 1px solid var(--sheet-line);
+  border-radius: 18px;
+  box-shadow: 0 5px 18px #08181306;
+  overflow-wrap: anywhere;
+}
+.family-collection :is(.archive-state, .memory-state, .stories-state) {
+  padding: clamp(28px, 5cqi, 64px) 20px;
+  text-align: center;
+}
+.family-collection :is(.archive-state, .memory-state, .stories-state, .archive-card-body, .memory-card-body, .story-card, .archive-results-heading, .memories-results-heading) :is(h2, h3) {
+  color: var(--hd);
+  font-family: var(--sheet-title);
+  line-height: 1.35;
+  letter-spacing: -.02em;
+}
+.family-collection :is(.archive-card-body, .memory-card-body, .archive-state, .memory-state, .stories-state) p,
+.family-collection .story-grid.story-timeline .story-card p {
+  color: var(--sheet-muted);
+  font-size: 15px;
+  line-height: 1.7;
+}
+.family-collection .story-grid.story-timeline {
+  padding-left: 24px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.family-collection .story-grid.story-timeline::before { left: 6px; background: var(--gold); }
+.family-collection .story-grid.story-timeline .story-card::before {
+  left: -25px;
+  top: 32px;
+  width: 12px;
+  height: 12px;
+  background: var(--gold);
+  border: 2px solid var(--card);
+  box-shadow: 0 0 0 2px var(--gold);
+}
+.family-collection .story-grid.story-timeline .story-card h2 {
+  color: var(--hd);
+  font: 400 clamp(21px, 2.5cqi, 32px)/1.32 var(--sheet-title);
+}
+.family-collection .story-card p:first-of-type::first-letter {
+  color: var(--gt);
+  font-size: 34px;
+}
+.family-collection :is(.story-card-timeline-date, .story-card-timeline-date time, .archive-card-meta, .memory-card-meta, .archive-eyebrow, .memories-eyebrow) {
+  color: var(--gt);
+}
+.family-collection :is(.story-card-meta, .story-card-footer, .archive-card-footer, .archive-card-facts dt, .archive-card-facts dd, .memory-card-footer) {
+  color: var(--sheet-muted);
+  font-size: 13px;
+}
+.family-collection :is(.story-open, .archive-card-footer a, .memory-card-link, .memory-person-link) {
+  color: var(--pr);
+  font-weight: 700;
+}
+html[data-th] .family-collection .story-card .button.story-open {
+  background: var(--card);
+  color: var(--pr);
+  border: 1px solid var(--sheet-line);
+  min-height: 44px;
+}
+.family-collection :is(.stories-results-head, .stories-results-head span, .archive-results-heading > span) {
+  color: var(--sheet-muted);
+  font-size: 14px;
+}
+.family-collection :is(.stories-toolbar, .heritage-filters, .archive-filters) input::placeholder {
+  opacity: 1;
+  color: var(--sheet-muted);
+}
+.family-collection .archive-kpi-strip {
+  grid-template-columns: repeat(4,minmax(0,1fr));
+  gap: 8px;
+}
+.family-collection .archive-kpi-card {
+  border: 1px solid var(--sheet-line);
+  padding: 12px 16px;
+}
+.family-collection .archive-kpi-card span {
+  text-transform: none;
+  color: var(--sheet-muted);
+  letter-spacing: normal;
+  font-size: 13px;
+  font-weight: 500;
+}
+.family-collection .archive-provenance-banner {
+  padding-block: 4px;
+  border: 0;
+  background: transparent;
+}
+.family-collection .archive-provenance-banner summary {
+  cursor: pointer;
+  line-height: 44px;
+  color: var(--gt);
+  font-weight: 600;
+}
+.family-collection .memories-results-heading .hush-seg {
+  display: flex;
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+.family-collection .memories-results-heading .hush-seg button { min-height: 44px; }
+.family-collection :is(.archive-grid, .memory-grid) {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 315px), 1fr));
+  gap: 20px;
+}
+.family-collection :is(button, input, select, summary, a):focus-visible {
+  outline: 3px solid var(--gold);
+  outline-offset: 3px;
+}
+@container (max-width: 760px) {
+  .family-collection :is(.stories-heading, .archive-hero, .memories-hero) {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 16px;
+  }
+  .family-collection :is(.stories-actions, .archive-hero-actions, .memories-hero-actions) {
+    flex: auto;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 195px), 1fr));
+    align-items: end;
+  }
+  .family-collection .archive-kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .family-collection :is(.archive-results-heading, .memories-results-heading) {
+    flex-direction: column;
+    align-items: start;
+    gap: 12px;
+  }
+}
+@container (max-width: 500px) {
+  .family-collection :is(.stories-toolbar, .archive-filters, .heritage-filters) { padding: 14px; }
+  .family-collection :is(.collection-search-actions, .archive-filter-actions) { width: 100%; }
+  .family-collection :is(.stories-toolbar, .archive-filters, .heritage-filters) > label:first-child { flex-basis: 100%; }
+  .family-collection .heritage-filters > .heritage-person-search { width: 100%; }
+  .family-collection .archive-kpi-card { padding: 10px; }
+  .family-collection .archive-kpi-card span { font-size: 12px; }
+  .family-collection .archive-provenance-banner { padding: 0; gap: 4px; }
+}

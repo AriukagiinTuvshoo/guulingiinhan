@@ -254,6 +254,10 @@ def get_onboarding_options(
     db: Session = Depends(get_db),
 ):
     """Privacy-safe minimal branch & ancestor names ONLY (no bios, emails, phones, photos)."""
+    return _lineage_options(db)
+
+
+def _lineage_options(db: Session) -> dict:
     family, raw_root_id = _resolve_clan_family_and_root(db)
     if not family:
         return {"clan_family_id": None, "root_label": "Ядамсүрэн ⚭ Гүнд", "branches": [], "nodes": []}
@@ -279,6 +283,7 @@ def get_onboarding_options(
     ).all()
     marriages = db.scalars(
         select(Marriage).where(
+            Marriage.deleted_at.is_(None),
             Marriage.person_1_id.in_(all_ids),
             Marriage.person_2_id.in_(all_ids),
         )
@@ -357,10 +362,13 @@ def submit_onboarding_request(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    db.scalar(select(User.id).where(User.id == user.id).with_for_update())
     family, _ = _resolve_clan_family_and_root(db)
     if not family:
         raise HTTPException(status_code=404, detail="Үндсэн удмын орчин олдсонгүй.")
 
+    if db.scalar(select(UserPersonLink.id).where(UserPersonLink.user_id == user.id)):
+        raise HTTPException(409, "Таны бүртгэл модонд холбогдсон байна. Засварлах хүсэлт илгээнэ үү.")
     existing_pending = db.scalar(
         select(TreeJoinRequest).where(
             TreeJoinRequest.user_id == user.id,
@@ -459,6 +467,7 @@ def submit_relatives_request(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    db.scalar(select(User.id).where(User.id == user.id).with_for_update())
     family, _ = _resolve_clan_family_and_root(db)
     if not family:
         raise HTTPException(status_code=404, detail="Үндсэн удмын орчин олдсонгүй.")
@@ -654,7 +663,7 @@ def update_pending_onboarding_request(
     db: Session = Depends(get_db),
 ):
     """Allow a user to directly edit their own pending onboarding or correction request."""
-    req = db.get(TreeJoinRequest, request_id)
+    req = db.get(TreeJoinRequest, request_id, with_for_update=True)
     if req is None or req.user_id != user.id:
         raise HTTPException(status_code=404, detail="Хүсэлт олдсонгүй.")
     if req.status != "pending":
@@ -664,6 +673,8 @@ def update_pending_onboarding_request(
         )
 
     req_kind, meta = _parse_request_note(req.note)
+    if req_kind == "relatives":
+        raise HTTPException(409, "Төрөл садан нэмэх хүсэлтийн салааг өөрчлөх боломжгүй.")
     meta["branch_person_id"] = str(body.branch_person_id)
     meta["anchor_person_id"] = str(body.anchor_person_id)
     if body.reason is not None:
@@ -695,6 +706,7 @@ def submit_onboarding_correction_request(
     db: Session = Depends(get_db),
 ):
     """Submit an admin-reviewed correction request for an already-approved user's generation/branch."""
+    db.scalar(select(User.id).where(User.id == user.id).with_for_update())
     family, _ = _resolve_clan_family_and_root(db)
     if not family:
         raise HTTPException(status_code=404, detail="Үндсэн удмын орчин олдсонгүй.")
@@ -928,33 +940,39 @@ def _attach_parents(
     parent_relatives: list[dict],
     create_relative_fn,
     actor_id: UUID,
+    missing_generations: int,
 ) -> list[UUID]:
-    """Attach 0, 1, 2, or N missing parents cleanly without chaining spouses as parent-child."""
-    if not parent_relatives:
-        if anchor_id:
-            _ensure_parent_child(db, anchor_id, self_person_id, actor_id)
-            return [anchor_id]
-        return []
+    """Build the ancestor chain first. Only an extra entry is a second direct parent."""
+    direct_parent = anchor_id
+    for relative in parent_relatives[:missing_generations]:
+        person = create_relative_fn(relative)
+        _ensure_parent_child(db, direct_parent, person.id, actor_id)
+        direct_parent = person.id
 
-    if len(parent_relatives) == 1:
-        p0 = create_relative_fn(parent_relatives[0])
-        _ensure_parent_child(db, anchor_id, p0.id, actor_id)
-        _ensure_parent_child(db, p0.id, self_person_id, actor_id)
-        return [p0.id]
+    if direct_parent is None:
+        raise HTTPException(409, "Удмын модонд холбох хүн олдсонгүй.")
+    _ensure_parent_child(db, direct_parent, self_person_id, actor_id)
+    if len(parent_relatives) == missing_generations:
+        return [direct_parent]
 
-    prev_id = anchor_id
-    for pr in parent_relatives[:-2]:
-        mid = create_relative_fn(pr)
-        _ensure_parent_child(db, prev_id, mid.id, actor_id)
-        prev_id = mid.id
+    other = create_relative_fn(parent_relatives[-1])
+    if missing_generations:
+        _ensure_marriage(db, direct_parent, other.id, actor_id)
+    _ensure_parent_child(db, other.id, self_person_id, actor_id)
+    return [direct_parent, other.id]
 
-    p_a = create_relative_fn(parent_relatives[-2])
-    p_b = create_relative_fn(parent_relatives[-1])
-    _ensure_parent_child(db, prev_id, p_a.id, actor_id)
-    _ensure_marriage(db, p_a.id, p_b.id, actor_id)
-    _ensure_parent_child(db, p_a.id, self_person_id, actor_id)
-    _ensure_parent_child(db, p_b.id, self_person_id, actor_id)
-    return [p_a.id, p_b.id]
+
+def _generation_gap(db: Session, req: TreeJoinRequest, meta: dict, parent_count: int) -> int:
+    # The tree may have changed while this request was waiting for review.
+    options = _lineage_options(db)
+    anchor = next((n for n in options["nodes"] if n["id"] == meta.get("anchor_person_id")), None)
+    if (options["clan_family_id"] != str(req.family_id) or not anchor
+            or anchor["branch_root_id"] != meta.get("branch_person_id") or not req.claimed_generation):
+        raise HTTPException(409, "Сонгосон хүн энэ салаанд байхгүй байна. Удмын холбоогоо дахин шалгана уу.")
+    gap = req.claimed_generation - int(anchor["generation"]) - 1
+    if gap < 0 or parent_count not in {gap, gap + 1}:
+        raise HTTPException(409, "Үеийн тоо болон завсрын хүмүүсийн мэдээлэл таарахгүй байна.")
+    return gap
 
 
 def _attach_other_relatives(
@@ -984,7 +1002,8 @@ def approve_onboarding_request(
     db: Session = Depends(get_db),
 ):
     actor, _, scoped_family_id = reviewer
-    req = db.get(TreeJoinRequest, request_id)
+    lock_ancestry_writes(db)
+    req = db.get(TreeJoinRequest, request_id, with_for_update=True)
     if not req or req.status != "pending":
         raise HTTPException(status_code=404, detail="Хүлээгдэж буй хүсэлт олдсонгүй.")
     if scoped_family_id is not None and req.family_id != scoped_family_id:
@@ -994,6 +1013,13 @@ def approve_onboarding_request(
     relatives: list[dict] = meta.get("relatives", [])
     parent_relatives = [r for r in relatives if r.get("relation") == "parent"]
     other_relatives = [r for r in relatives if r.get("relation") != "parent"]
+    missing_generations = 0
+    if request_kind != "relatives":
+        missing_generations = _generation_gap(db, req, meta, len(parent_relatives))
+    if request_kind == "onboarding" and db.scalar(
+        select(UserPersonLink.id).where(UserPersonLink.user_id == req.user_id)
+    ):
+        raise HTTPException(409, "Энэ бүртгэл модонд холбогдсон байна.")
     created_accounts: list[str] = []
 
     def _create_relative_person(r: dict) -> Person:
@@ -1103,21 +1129,35 @@ def approve_onboarding_request(
             if meta.get("anchor_person_id")
             else req.father_person_id
         )
-        if anchor_id and anchor_id != self_person.id:
+        if anchor_id == self_person.id:
+            raise HTTPException(409, "Өөрийгөө эцэг, эхээр сонгох боломжгүй.")
+        if anchor_id:
             family_person_ids = set(
                 db.scalars(
                     select(FamilyPerson.person_id).where(FamilyPerson.family_id == req.family_id)
                 ).all()
             )
+            try:
+                assert_parent_child_is_acyclic(
+                    db.execute(select(ParentChildRelationship.parent_id, ParentChildRelationship.child_id)).tuples(),
+                    anchor_id,
+                    self_person.id,
+                )
+            except RelationshipError as exc:
+                raise HTTPException(409, str(exc)) from exc
             old_parent_edges = db.scalars(
                 select(ParentChildRelationship).where(
                     ParentChildRelationship.child_id == self_person.id,
                     ParentChildRelationship.parent_id.in_(family_person_ids),
                 )
             ).all()
-            for edge in old_parent_edges:
-                db.delete(edge)
-            db.flush()
+            # A correction specifies only one anchor. Never guess which parent to replace.
+            if anchor_id not in {edge.parent_id for edge in old_parent_edges}:
+                if len(old_parent_edges) > 1:
+                    raise HTTPException(409, "Эцэг, эх хоёул бүртгэлтэй байна. Солих холбоосыг модноос тусад нь засна уу.")
+                for edge in old_parent_edges:
+                    db.delete(edge)
+                db.flush()
 
             direct_parent_ids = _attach_parents(
                 db,
@@ -1126,6 +1166,7 @@ def approve_onboarding_request(
                 parent_relatives,
                 _create_relative_person,
                 actor.id,
+                missing_generations,
             )
         else:
             direct_parent_ids = list(
@@ -1188,6 +1229,7 @@ def approve_onboarding_request(
             parent_relatives,
             _create_relative_person,
             actor.id,
+            missing_generations,
         )
 
         # 4. Attach spouse / child / sibling relatives
@@ -1238,7 +1280,8 @@ def reject_onboarding_request(
     db: Session = Depends(get_db),
 ):
     actor, _, scoped_family_id = reviewer
-    req = db.get(TreeJoinRequest, request_id)
+    lock_ancestry_writes(db)
+    req = db.get(TreeJoinRequest, request_id, with_for_update=True)
     if not req or req.status != "pending":
         raise HTTPException(status_code=404, detail="Хүлээгдэж буй хүсэлт олдсонгүй.")
     if scoped_family_id is not None and req.family_id != scoped_family_id:

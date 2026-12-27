@@ -359,6 +359,20 @@ def test_clan_master_multi_account_e2e_flow(client, database, email_provider):
         marriages = db.scalars(select(Marriage)).all()
         marriage_pairs = {frozenset((str(m.person_1_id), str(m.person_2_id))) for m in marriages}
         assert frozenset((str(dad2.id), str(mom2.id))) in marriage_pairs
+        both_parents = {str(dad2.id), str(mom2.id)}
+        dad_id = str(dad2.id)
+
+    # Reaffirming one parent must preserve the second parent.
+    _login(client, "cousin5@example.com")
+    correction = client.post("/api/v1/clan/onboarding/correction-request", json={
+        "branch_person_id": baavai["id"], "anchor_person_id": dad_id, "claimed_generation": 5,
+    })
+    assert correction.status_code == 201
+    _login(client, "editor@example.com")
+    assert client.post(f"/api/v1/admin/clan/onboarding/requests/{correction.json()['id']}/approve").status_code == 200
+    with database.begin() as db:
+        edges = db.scalars(select(ParentChildRelationship)).all()
+        assert {str(e.parent_id) for e in edges if str(e.child_id) == cousin_pid} == both_parents
 
     # ------------------------------------------------------------------
     # TEST 6: Stranger / Impostor fake claim -> Editor bans -> session + re-login blocked
@@ -396,3 +410,106 @@ def test_clan_master_multi_account_e2e_flow(client, database, email_provider):
     # Verify impostor cannot log back in
     relogin = client.post("/api/v1/auth/login", json={"email": "impostor@example.com", "password": TEST_PASSWORD})
     assert relogin.status_code in (401, 403)
+
+
+def test_ten_accounts_across_four_branches_and_five_generations(client, database, email_provider):
+    """Independent sessions share the same approved tree, including two missing generations."""
+    from itertools import combinations, pairwise
+
+    from app.main import app
+    from tests.conftest import CsrfTestClient
+
+    admin_id = _register(client, email_provider, "tree-admin@example.com")
+    with database.begin() as db:
+        db.add(AdminGrant(user_id=admin_id, role="SUPER_ADMIN"))
+    _login(client, "tree-admin@example.com")
+    admin = "/api/v1/admin/clan/onboarding"
+    onboarding = "/api/v1/clan/onboarding"
+    root = client.post(f"{admin}/bootstrap-root").json()
+    family = f"/api/v1/families/{root['clan_family_id']}"
+    tree_url = f"{family}/tree?scope=all&depth=10"
+    initial = client.get(tree_url).json()
+    founders = {p["first_name"]: p["id"] for p in initial["persons"]}
+    couple = {founders["Ядамсүрэн"], founders["Гүнд"]}
+    assert len(initial["marriages"]) == 1
+    assert len(founders) == 6
+    expected = {(pid, founders[name]) for pid in couple for name in root["branches"]}
+    assert len(expected) == 8
+    # Branch, generation, anchor name, ancestors in order from the anchor to the applicant.
+    cases = [
+        ("Баавай", 3, "Баавай", []),
+        ("Баавай", 4, "Гишүүн1", []),
+        ("Баавай", 5, "Гишүүн2", []),
+        ("Бадамдорж", 4, "Бадамдорж", ["ДундА"]),
+        ("Бадамдорж", 5, "Гишүүн4", []),
+        ("Бадамдорж", 5, "Гишүүн4", []),
+        ("Долгор", 5, "Долгор", ["ДундБ", "ДундВ"]),
+        ("Долгор", 5, "ДундВ", []),
+        ("Нансалмаа", 4, "Нансалмаа", ["ДундГ"]),
+        ("Нансалмаа", 5, "Гишүүн9", []),
+    ]
+    sessions = []
+    for index, (branch, generation, anchor, missing) in enumerate(cases, 1):
+        # All ten applicants share a network. The reviewer has a separate session and address.
+        member = CsrfTestClient(app, client=("192.0.2.10", 5000 + index))
+        _register(member, email_provider, f"branch{index}@example.com")
+        assert member.get(tree_url).status_code == 403
+        options = member.get(f"{onboarding}/options").json()
+        ids = {node["name"]: node["id"] for node in options["nodes"]}
+        name = f"Гишүүн{index}"
+        payload = {
+            "branch_person_id": founders[branch],
+            "anchor_person_id": ids[anchor],
+            "claimed_generation": generation,
+            "first_name": name,
+            "relatives": [{"relation": "parent", "first_name": n} for n in missing],
+        }
+        submitted = member.post(f"{onboarding}/requests", json=payload)
+        assert submitted.status_code == 201, submitted.status_code
+        assert member.post(f"{onboarding}/requests", json=payload).status_code == 409
+        approve = f"{admin}/requests/{submitted.json()['id']}/approve"
+        assert member.post(approve).status_code == 403
+        if index == 1:
+            edit = f"{onboarding}/requests/{submitted.json()['id']}"
+            for changes in ({"branch_person_id": founders[cases[3][0]]}, {"claimed_generation": 5}):
+                assert member.patch(edit, json=payload | changes).status_code == 200
+                assert client.post(approve).status_code == 409
+                assert len(client.get(tree_url).json()["persons"]) == 6
+            assert member.patch(edit, json=payload).status_code == 200
+        approved = client.post(approve)
+        assert approved.status_code == 200, approved.status_code
+        assert client.post(approve).status_code == 404
+        person_id = approved.json()["self_person_id"]
+        nodes = {node["name"]: node for node in member.get(f"{onboarding}/options").json()["nodes"]}
+        assert nodes[name]["generation"] == generation, (branch, name)
+        assert nodes[name]["branch_root_id"] == founders[branch]
+        chain = [ids[anchor], *[nodes[n]["id"] for n in missing], person_id]
+        expected.update(pairwise(chain))
+        assert member.get(f"{onboarding}/status").json()["approved"]
+        assert member.post(f"{onboarding}/requests", json=payload).status_code == 409
+        sessions.append((member, person_id))
+
+    assert len({pid for _, pid in sessions}) == 10
+    for member, pid in sessions:
+        tree = member.get(tree_url).json()
+        contextual = member.get(f"{family}/tree?depth=10&node_limit=300").json()
+        assert {p["id"] for p in contextual["persons"]} == {p["id"] for p in tree["persons"]}
+        assert tree["linked_person_id"] == pid
+        assert len(tree["persons"]) == 20
+        assert not tree["meta"]["truncated"]
+        assert len(tree["marriages"]) == 1
+        assert {(e["parent_id"], e["child_id"]) for e in tree["parent_child_relationships"]} == expected
+        member.close()
+    # Each branch has one line of descent except for the two sibling pairs.
+    for left, right in combinations(range(len(cases)), 2):
+        branch_a, gen_a, _, _ = cases[left]
+        branch_b, gen_b, _, _ = cases[right]
+        distance = gen_a + gen_b - 2 if branch_a != branch_b else abs(gen_a - gen_b) or 2
+        path = client.get(f"{family}/relationship-path", params={
+            "first": sessions[left][1], "second": sessions[right][1],
+        }).json()
+        assert path["status"] == "found"
+        assert path["paths"][0]["distance"] == distance
+        if distance == 8:
+            assert len(path["common_ancestors"]) == 2
+    assert client.get(f"{admin}/requests?status=pending").json() == []

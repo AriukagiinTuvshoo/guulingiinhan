@@ -72,13 +72,13 @@ export default function PasswordResetPage() {
         {error && <div id="reset-error" className="auth-message error" role="alert">{error}</div>}
         {!token && !complete && mode === 'email' && emailEnabled === false && <div className="authv2-unavailable" role="status"><strong>Имэйлээр сэргээх түр хаалттай</strong><p>Баталгаажуулах имэйл илгээх үйлчилгээ тохируулагдаагүй байна.</p></div>}
         {!token && !complete && mode === 'email' && emailEnabled === null && <p className="authv2-availability" role="status">Үйлчилгээний төлөвийг шалгаж байна…</p>}
-        {!token && !complete && mode === 'email' && emailEnabled === true && <form className="auth-form" onSubmit={request}>
+        {!token && !complete && mode === 'email' && emailEnabled === true && <form method="post" className="auth-form" onSubmit={request}>
           <label htmlFor="reset-email">Имэйл</label>
           <input id="reset-email" name="email" type="email" autoComplete="email" maxLength={320} required aria-invalid={Boolean(error)} aria-describedby={error ? 'reset-error' : undefined} />
           <button className="auth-primary" disabled={busy}>{busy ? 'Илгээж байна…' : 'Холбоос илгээх'}</button>
           <span className="auth-help">Бүртгэлтэй эсэхийг харуулахгүй.</span>
         </form>}
-        {token && !complete && <form className="auth-form" onSubmit={confirm}>
+        {token && !complete && <form method="post" className="auth-form" onSubmit={confirm}>
           <label htmlFor="reset-password">Шинэ нууц үг</label>
           <div className="password-field">
             <input id="reset-password" name="password" type={showPassword ? 'text' : 'password'} autoComplete="new-password" minLength={8} maxLength={128} required />

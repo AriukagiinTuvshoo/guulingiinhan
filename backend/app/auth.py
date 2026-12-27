@@ -12,7 +12,7 @@ from typing import cast
 from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response, status
-from fastapi.responses import RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import (
     BaseModel,
     EmailStr,
@@ -777,9 +777,14 @@ def _start_google(
     cookie = _sign_google_state(
         {"state": state, "nonce": nonce, "flow": flow, "user_id": str(user_id) if user_id else None, "iat": int(now.timestamp())}
     )
-    redirect = RedirectResponse(provider.authorization_url(state, nonce), status_code=303)
+    authorization_url = provider.authorization_url(state, nonce)
+    response: Response
+    if flow == "link" and request.headers.get("accept") == "application/json":
+        response = JSONResponse({"authorization_url": authorization_url})
+    else:
+        response = RedirectResponse(authorization_url, status_code=303)
     settings = get_settings()
-    redirect.set_cookie(
+    response.set_cookie(
         GOOGLE_STATE_COOKIE,
         cookie,
         max_age=GOOGLE_STATE_SECONDS,
@@ -788,7 +793,7 @@ def _start_google(
         samesite="lax",
         path="/api/v1/auth/google/callback",
     )
-    return redirect
+    return response
 
 
 def _google_frontend_redirect(result: str) -> RedirectResponse:

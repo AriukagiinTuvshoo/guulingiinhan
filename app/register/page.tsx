@@ -68,7 +68,10 @@ export default function RegisterPage() {
   const [confirmValue, setConfirmValue] = useState('');
   const [pendingInvite, setPendingInvite] = useState('');
 
+  const [ready, setReady] = useState(false);
+
   useEffect(() => {
+    setReady(true);
     const inviteToken = readPendingInviteToken();
     if (inviteToken) setPendingInvite(inviteToken);
     api<{ enabled: boolean }>('/auth/email/config')
@@ -264,7 +267,7 @@ export default function RegisterPage() {
           <Link className="authv2-submit authv2-link-button" href={`/email-verification?email=${encodeURIComponent(registeredEmail)}`}>Имэйлээ шалгах <ArrowRight size={16} /></Link>
         </div>
       ) : mode === 'email' ? (
-        <form className="authv2-form" noValidate onSubmit={submitEmail} aria-describedby={error ? 'register-error' : undefined}>
+        <form method="post" className="authv2-form" noValidate onSubmit={submitEmail} aria-describedby={error ? 'register-error' : undefined}>
           <label htmlFor="register-surname">Овог</label>
           <input id="register-surname" name="surname" autoComplete="family-name" minLength={1} maxLength={59} required />
           <label htmlFor="register-given-name">Нэр</label>
@@ -304,10 +307,10 @@ export default function RegisterPage() {
             <button type="button" onClick={() => setShowConfirm((value) => !value)} aria-label={showConfirm ? 'Нууц үгийг нуух' : 'Нууц үгийг харуулах'}>{showConfirm ? <EyeOff size={17} /> : <Eye size={17} />}</button>
           </div>
           <div id="register-password-help">{passwordChecklist}</div>
-          <button className="authv2-submit" type="submit" disabled={busy}>{busy ? 'Бүртгэж байна…' : 'Бүртгэл үүсгэх'} <ArrowRight size={16} /></button>
+          <button className="authv2-submit" type="submit" disabled={!ready || busy}>{busy ? 'Бүртгэж байна…' : 'Бүртгэл үүсгэх'} <ArrowRight size={16} /></button>
         </form>
       ) : (
-        <form className="authv2-form" noValidate onSubmit={submitPhone} aria-describedby={error ? 'register-error' : undefined}>
+        <form method="post" className="authv2-form" noValidate onSubmit={submitPhone} aria-describedby={error ? 'register-error' : undefined}>
           <label htmlFor="register-phone-surname">Овог</label>
           <input id="register-phone-surname" name="surname" autoComplete="family-name" maxLength={59} required />
           <label htmlFor="register-phone-given-name">Нэр</label>
@@ -350,7 +353,7 @@ export default function RegisterPage() {
           <p className="authv2-help">
             Утасны бүртгэл нь удмын админ таны асуумж болон дугаарыг баталсны дараа удмын модонд бүрэн нэвтрэх эрхтэй болно.
           </p>
-          <button type="submit" className="authv2-submit" disabled={busy}>{busy ? 'Бүртгэж байна…' : 'Бүртгэл үүсгэх'} <ArrowRight size={16} /></button>
+          <button type="submit" className="authv2-submit" disabled={!ready || busy}>{busy ? 'Бүртгэж байна…' : 'Бүртгэл үүсгэх'} <ArrowRight size={16} /></button>
         </form>
       )}
 

@@ -2,6 +2,7 @@
 
 import AccountPhoto from '../../components/account-photo';
 import OnboardingQuizCard from '../../components/onboarding-quiz-card';
+import GoogleLinkButton from '../../components/google-link-button';
 import PhoneVerification from '../../components/phone-verification';
 import SmartDateInput from '../../components/smart-date-input';
 import { VoiceDictateButton } from '../../components/voice-dictate-button';
@@ -1028,9 +1029,7 @@ function SettingsContent() {
                   {googleIdentity ? (
                     <span className="settings-v2-badge is-ok"><Check size={13} /> Холбогдсон</span>
                   ) : googleEnabled && API_BASE ? (
-                    <form method="post" action={API_BASE + '/auth/me/google/start'}>
-                      <button type="submit" className="hush-chip-btn">Холбох</button>
-                    </form>
+                    <GoogleLinkButton className="hush-chip-btn">Холбох</GoogleLinkButton>
                   ) : (
                     <span className="settings-v2-badge">Холбогдоогүй</span>
                   )}
@@ -1188,9 +1187,7 @@ function SettingsContent() {
                   {googleIdentity ? (
                     <span className="settings-v2-badge is-ok"><Check size={13} /> Холбогдсон</span>
                   ) : googleEnabled && API_BASE ? (
-                    <form method="post" action={API_BASE + '/auth/me/google/start'}>
-                      <button type="submit" className="hush-chip-btn">Холбох</button>
-                    </form>
+                    <GoogleLinkButton className="hush-chip-btn">Холбох</GoogleLinkButton>
                   ) : (
                     <span className="settings-v2-badge">Боломжгүй</span>
                   )}

@@ -11,6 +11,15 @@ import {
   FileText,
   GitMerge,
   LayoutDashboard,
+  ArrowUpRight,
+  ChevronRight,
+  CircleUserRound,
+  History,
+  Inbox,
+  Network,
+  Settings2,
+  TreeDeciduous,
+  UserPlus,
   Link2,
   Plus,
   RotateCcw,
@@ -234,6 +243,13 @@ function auditTargetLabel(targetType: string) {
 export default function AdminV3Workspace() {
   const router = useRouter();
   const [tab, setTab] = useState<AdminTab>('overview');
+  const [requestsReady, setRequestsReady] = useState<boolean | null>(null);
+  const [familyUnavailable, setFamilyUnavailable] = useState(false);
+  const [auditUnavailable, setAuditUnavailable] = useState(false);
+  const [gateError, setGateError] = useState(false);
+  const [expandedAudit, setExpandedAudit] = useState(false);
+  const loadRevision = useRef(0);
+  const editorRef = useRef<HTMLFormElement>(null);
   const [adminIdentity, setAdminIdentity] = useState<{ id: string; email?: string | null; role: string } | null>(null);
   const [adminGateChecked, setAdminGateChecked] = useState(false);
   const [globalAdmins, setGlobalAdmins] = useState<GlobalAdminAccount[]>([]);
@@ -361,7 +377,7 @@ export default function AdminV3Workspace() {
   // Verify Global Admin identity + load families, pending root connections, onboarding requests, donation info, and admin accounts
   const refreshGlobalAdminData = useCallback(async (role: string) => {
     const [conns, onboardReqs, adminsList, usersList, famsList, sysAudits, donationInfo, mergeCand] = await Promise.all([
-      api<PendingRootConnection[]>('/admin/shared-lineage/connections?status=pending').catch(() => []),
+      api<PendingRootConnection[]>('/admin/shared-lineage/connections?status=pending').catch(() => null),
       api<GuidedOnboardingRequest[]>('/admin/clan/onboarding/requests?status=pending')
         .then((rows) => {
           setOnboardingApiAvailable(true);
@@ -369,7 +385,7 @@ export default function AdminV3Workspace() {
         })
         .catch((err) => {
           if (err instanceof ApiError && err.status === 404) setOnboardingApiAvailable(false);
-          return [] as GuidedOnboardingRequest[];
+          return null;
         }),
       role === 'SUPER_ADMIN' ? api<GlobalAdminAccount[]>('/admin/admins').catch(() => []) : Promise.resolve([]),
       role === 'SUPER_ADMIN' ? api<GlobalUserRow[]>('/admin/users?limit=50').catch(() => []) : Promise.resolve([]),
@@ -393,6 +409,8 @@ export default function AdminV3Workspace() {
         ? api<MergeCandidatesData>('/admin/clan/onboarding/merge-candidates').catch(() => null)
         : Promise.resolve(null),
     ]);
+    const loaded = Array.isArray(conns) && Array.isArray(onboardReqs);
+    setRequestsReady(loaded);
     setPendingConnections(Array.isArray(conns) ? conns : []);
     setOnboardingRequests(Array.isArray(onboardReqs) ? onboardReqs : []);
     setGlobalAdmins(Array.isArray(adminsList) ? adminsList : []);
@@ -455,6 +473,7 @@ export default function AdminV3Workspace() {
           router.replace('/login');
           return;
         }
+        setGateError(!(cause instanceof ApiError && cause.status === 403));
         setAdminIdentity(null);
         setAdminGateChecked(true);
         setLoading(false);
@@ -488,20 +507,24 @@ export default function AdminV3Workspace() {
     [familyId],
   );
 
-  // Load family admin data (100% verified FastAPI endpoints!)
+  // Only apply the newest family response.
   const refreshFamilyData = useCallback(async (fid: string) => {
     if (!fid) return;
+    const revision = ++loadRevision.current;
     setLoading(true);
     setError('');
     try {
       const [ppl, tr, mems, logs, trshPage, invs] = await Promise.all([
-        api<Person[]>(`/families/${encodeURIComponent(fid)}/persons`).catch(() => []),
+        api<Person[]>(`/families/${encodeURIComponent(fid)}/persons`).catch(() => null),
         api<TreeData>(`/families/${encodeURIComponent(fid)}/tree?depth=9`).catch(() => null),
-        api<MemberRow[]>(`/families/${encodeURIComponent(fid)}/members`).catch(() => []),
-        api<AuditEntry[]>(`/families/${encodeURIComponent(fid)}/audit`).catch(() => []),
+        api<MemberRow[]>(`/families/${encodeURIComponent(fid)}/members`).catch(() => null),
+        api<AuditEntry[]>(`/families/${encodeURIComponent(fid)}/audit`).catch(() => null),
         api<TrashPageData>(`/families/${encodeURIComponent(fid)}/trash?page=1&page_size=25`).catch(() => ({ items: [], total: 0 })),
         api<InvitationRow[]>(`/families/${encodeURIComponent(fid)}/invitations`).catch(() => []),
       ]);
+      if (revision !== loadRevision.current) return;
+      setFamilyUnavailable(!ppl || !tr || !mems);
+      setAuditUnavailable(!logs);
       setPeople(Array.isArray(ppl) ? ppl : []);
       setTree(tr);
       setMembers(Array.isArray(mems) ? mems : []);
@@ -509,9 +532,9 @@ export default function AdminV3Workspace() {
       setTrashItems(Array.isArray(trshPage?.items) ? trshPage.items : []);
       setInvitations(Array.isArray(invs) ? invs : []);
     } catch {
-      setError('Гэр бүлийн удирдлагын өгөгдөл татахад алдаа гарлаа.');
+      if (revision === loadRevision.current) setFamilyUnavailable(true);
     } finally {
-      setLoading(false);
+      if (revision === loadRevision.current) setLoading(false);
     }
   }, []);
 
@@ -570,7 +593,15 @@ export default function AdminV3Workspace() {
     return base.filter((p) => personName(p).toLowerCase().includes(q));
   }, [peopleFilter, orphanPeople, incompletePeople, activePeople, search]);
 
+  useEffect(() => {
+    if (tab === 'people' && (editingPerson || linkingPerson)) {
+      editorRef.current?.focus({ preventScroll: true });
+      editorRef.current?.scrollIntoView({ block: 'start' });
+    }
+  }, [editingPerson, linkingPerson, tab]);
+
   function openEdit(p: Person) {
+    setLinkingPerson(null);
     setEditingPerson(p);
     setPendingDiff(null);
     setEditForm({
@@ -654,7 +685,7 @@ export default function AdminV3Workspace() {
     }
   }
 
-  async function handleDirectPhotoUpload(person: Person, file: File) {
+  async function handleDirectPhotoUpload(person: Person, file: File, updated: number) {
     if (!familyId) return;
     setSaving(true);
     try {
@@ -671,7 +702,7 @@ export default function AdminV3Workspace() {
       announcePhotoChange({
         endpoint,
         hasPhoto: true,
-        url: result?.profile_photo_url || `${endpoint}?v=${Date.now()}`,
+        url: result?.profile_photo_url || `${endpoint}?v=${updated}`,
       });
       await refreshFamilyData(familyId);
       showToast(`${personName(person)}-ийн зураг шинэчлэгдлээ`);
@@ -1304,6 +1335,13 @@ export default function AdminV3Workspace() {
     );
   }
 
+  if (gateError) {
+    return <div className="adv3-content" role="alert">
+      <p>Админы мэдээллийг ачаалж чадсангүй.</p>
+      <button className="adv3-btn" onClick={() => window.location.reload()}>Дахин ачаалах</button>
+    </div>;
+  }
+
   if (!adminIdentity) {
     return (
       <div className="adv3-content">
@@ -1361,40 +1399,88 @@ export default function AdminV3Workspace() {
     );
   }
 
+  const personMap = new Map(linkingPerson ? people.map((x) => [x.id, x] as const) : []);
+  const parentEdges = linkingPerson ? (tree?.parent_child_relationships ?? []).filter(e => e.child_id === linkingPerson.id) : [];
+  const childEdges = linkingPerson ? (tree?.parent_child_relationships ?? []).filter(e => e.parent_id === linkingPerson.id) : [];
+  const marriageEdges = linkingPerson ? (tree?.marriages ?? []).filter(
+    (m) => m.person_1_id === linkingPerson.id || m.person_2_id === linkingPerson.id,
+  ) : [];
+  const spouseNames = marriageEdges
+    .map((m) => personMap.get(m.person_1_id === linkingPerson?.id ? m.person_2_id : m.person_1_id))
+    .filter(Boolean)
+    .map((sp) => personName(sp!));
+
   const archivedPeople = people.filter((p) => tempArchivedIds.includes(p.id));
+
+  const pendingCount = requestsReady ? pendingConnections.length + onboardingRequests.length : null;
+  const available = !loading && !familyUnavailable;
+  const connected = activePeople.length - orphanPeople.length;
+  const progress = activePeople.length ? Math.round(connected * 100 / activePeople.length) : 0;
+  const navigation: [AdminTab, string, typeof LayoutDashboard, number?][] = [
+    ['overview', 'Тойм', LayoutDashboard],
+    ['ancestry', 'Холбох хүсэлт', Inbox, pendingCount ?? undefined],
+    ['people', 'Хүмүүс ба холбоос', Network],
+    ['members', 'Гишүүд ба урилга', Users],
+    ['content', 'Данс ба мэдэгдэл', FileText],
+    ['settings', 'Эрх ба тохиргоо', Settings2],
+    ['archive', 'Архив ба хогийн сав', Archive],
+  ];
+
+  function navigate(next: AdminTab) {
+    setTab(next);
+    window.scrollTo(0, 0);
+  }
+
+  function showPeople(filter: PeopleFilter, add = false) {
+    setSearch('');
+    setPeopleFilter(filter);
+    setShowAddPerson(add);
+    setEditingPerson(null);
+    setLinkingPerson(null);
+    setShowDuplicatePanel(false);
+    navigate('people');
+  }
+
+  const metrics = [
+    { label: 'Удмын хүн', count: available ? activePeople.length : null, icon: Network, open: () => showPeople('all') },
+    { label: 'Гишүүн', count: available ? members.length : null, icon: Users, open: () => navigate('members') },
+    { label: 'Хүлээгдэж буй хүсэлт', count: pendingCount, icon: Inbox, open: () => navigate('ancestry') },
+    { label: 'Түр архив', count: loading ? null : archivedPeople.length, icon: Archive, open: () => navigate('archive') },
+  ];
 
   return (
     <div className="adv3-shell">
       <aside className="adv3-sidebar" aria-label="Админ удирдлагын цэс">
-        <div className="adv3-logo">ГУУЛИН</div>
-        <div className="adv3-sublogo">Удирдлагын төв · v3</div>
-
-        {(
-          [
-            ['overview', 'Тойм', LayoutDashboard, 0],
-            ['ancestry', 'Эх мод & Хүсэлтүүд', ShieldCheck, pendingConnections.length + onboardingRequests.length],
-            ['people', 'Хүмүүс & Холбоос', Users, orphanPeople.length],
-            ['members', 'Гишүүд & Урилга', Users, members.length],
-            ['content', 'Данс & Мэдэгдэл', FileText, 0],
-            ['settings', 'Эрх & Тохиргоо', Link2, 0],
-            ['archive', 'Түр архив & Хогийн сав', Archive, archivedPeople.length + trashItems.length],
-          ] as [AdminTab, string, typeof LayoutDashboard, number][]
-        ).map(([id, label, Icon, count]) => (
+        <Link className="adv3-brand" href={`/dashboard?family=${encodeURIComponent(familyId)}`}>
+          <TreeDeciduous size={32} />
+          <span>Гуулингийнхан<small>Удирдлагын төв</small></span>
+        </Link>
+        <select className="adv3-mobile-nav" value={tab} aria-label="Удирдлагын хэсэг"
+          onChange={event => navigate(event.target.value as AdminTab)}>
+          {navigation.map(([id, label, , count]) => (
+            <option key={id} value={id}>{label}{count ? ` (${count})` : ''}</option>
+          ))}
+        </select>
+        {navigation.map(([id, label, Icon, count]) => (
           <button
             key={id}
             type="button"
             className={`adv3-nav-btn ${tab === id ? 'is-active' : ''}`}
-            onClick={() => setTab(id)}
+            aria-current={tab === id ? 'page' : undefined}
+            onClick={() => navigate(id)}
           >
             <span className="adv3-nav-btn__left">
               <Icon size={16} aria-hidden="true" />
               <span>{label}</span>
             </span>
-            {count > 0 && <span className="adv3-nav-badge">{count}</span>}
+            {count !== undefined && count > 0 && <span className="adv3-nav-badge">{count}</span>}
           </button>
         ))}
 
         <div className="adv3-sidebar-footer">
+          <Link href={`/dashboard?family=${encodeURIComponent(familyId)}`} className="adv3-nav-btn">
+            <span className="adv3-nav-btn__left"><LayoutDashboard size={16} /> Гэр бүлийн самбар</span>
+          </Link>
           <Link
             href={familyId ? `/tree?family=${encodeURIComponent(familyId)}` : '/tree'}
             className="adv3-nav-btn"
@@ -1414,22 +1500,30 @@ export default function AdminV3Workspace() {
             <select
               className="adv3-family-select"
               value={familyId}
-              onChange={(e) => setFamilyId(e.target.value)}
+              disabled={loading || saving}
+              onChange={(event) => {
+                const url = new URL(window.location.href);
+                url.searchParams.set('family', event.target.value);
+                window.location.assign(url.href);
+              }}
               aria-label="Гэр бүл сонгох"
             >
               {families.map((f) => (
                 <option key={f.id} value={f.id}>
-                  {f.name} ({f.role})
+                  {f.name}
                 </option>
               ))}
             </select>
           ) : (
             <span className="adv3-family-pill">
-              🌳 {currentFamily?.name} · {currentFamily?.role === 'owner' ? 'ЭЗЭМШИГЧ' : 'ЗАСАГЧ'}
+              <TreeDeciduous size={18} /> {currentFamily?.name}
             </span>
           )}
 
           <div className="adv3-topbar-right">
+            <span className="adv3-role"><ShieldCheck size={16} />
+              {adminIdentity.role === 'SUPER_ADMIN' ? 'Ерөнхий админ' : adminIdentity.role === 'ADMIN' ? 'Админ' : 'Хянагч'}
+            </span>
             <ThemePicker variant="compact" />
             <Link
               href={familyId ? `/tree?family=${encodeURIComponent(familyId)}` : '/tree'}
@@ -1450,86 +1544,80 @@ export default function AdminV3Workspace() {
           {/* TAB 1: OVERVIEW (Тойм) */}
           {tab === 'overview' && (
             <>
-              <div className="adv3-head">
-                <div>
-                  <h1>Тойм</h1>
-                  <p className="adv3-sub">{currentFamily?.name} — удмын удирдлага ба сүүлийн үйлдлүүд</p>
+              <div className="adv3-banner">
+                <h1>Удмын сангийн тойм</h1>
+                <div className="adv3-actions">
+                  <button type="button" onClick={() => showPeople('all', true)}>
+                    <Plus size={18} /> Хүн нэмэх
+                  </button>
+                  <button type="button" onClick={() => navigate('members')}>
+                    <UserPlus size={17} /> Гишүүн урих
+                  </button>
                 </div>
-                <button type="button" className="adv3-btn is-primary" onClick={() => { setTab('people'); setShowAddPerson(true); }}>
-                  <Plus size={15} /> Хүн нэмэх
-                </button>
-              </div>
-              <MongolianOrnamentBand />
-
-              <div className="adv3-kpi-grid">
-                <div className="adv3-kpi"><b>{activePeople.length}</b><span>Удмын хүн</span></div>
-                <div className="adv3-kpi"><b>{orphanPeople.length}</b><span>Холбогдоогүй хүн</span></div>
-                <div className="adv3-kpi"><b>{members.length}</b><span>Идэвхтэй гишүүн</span></div>
-                <div className="adv3-kpi"><b>{archivedPeople.length}</b><span>Түр архив</span></div>
               </div>
 
-              <div className="adv3-two-col">
+              <section className="adv3-metrics" aria-label="Системийн бүртгэл" aria-busy={loading}>
+                {metrics.map(({ label, count, icon: Icon, open }) => (
+                  <button key={label} onClick={open}>
+                    <Icon size={21} />
+                    <span>{label}</span>
+                    <strong>{count ?? '—'}</strong>
+                    <ArrowUpRight size={16} />
+                  </button>
+                ))}
+              </section>
+              {(familyUnavailable || auditUnavailable || requestsReady === false) && (
+                <div className="adv3-warning" role="alert">
+                  Зарим мэдээллийг ачаалж чадсангүй.
+                  <button className="adv3-btn" onClick={() => window.location.reload()}>Дахин ачаалах</button>
+                </div>
+              )}
+
+              <div className="adv3-two-col adv3-overview">
                 <section className="adv3-card">
-                  <h3>Анхаарах зүйлс</h3>
-                  <div className="adv3-list-item">
-                    <div>
-                      <strong>Мэдээлэл дутуу хүмүүс ({incompletePeople.length})</strong>
-                      <div className="adv3-sub">Үндсэн эх хүмүүс болон зураг/намтар дутуу гишүүдээ шууд нөхнө.</div>
-                    </div>
-                    <button type="button" className="adv3-btn" onClick={() => { setTab('people'); setPeopleFilter('incomplete'); }}>
-                      Нөхөх →
-                    </button>
+                  <h2>Ургийн модны холбоос</h2>
+                  <div className="adv3-progress">
+                    <strong>{available && activePeople.length ? progress + '%' : '—'}</strong>
+                    <span>{available ? `${activePeople.length} хүнээс ${connected} нь холбоостой` : 'Мэдээлэл хүлээгдэж байна'}</span>
+                    <progress max="100" value={available ? progress : 0} aria-label="Холбоостой хүмүүсийн хувь" />
                   </div>
-                  <div className="adv3-list-item">
-                    <div>
-                      <strong>Холбогдоогүй үлдсэн хүмүүс ({orphanPeople.length})</strong>
-                      <div className="adv3-sub">Удмын модонд хараахан холбогдоогүй хүмүүсийг 1 товшилтоор холбоно.</div>
-                    </div>
-                    <button type="button" className="adv3-btn is-primary" onClick={() => { setTab('people'); setPeopleFilter('unconnected'); }}>
-                      Холбох →
-                    </button>
-                  </div>
-                  <div className="adv3-list-item">
-                    <div>
-                      <strong>Гишүүн урих (Эзэмшигч &amp; Засагч)</strong>
-                      <div className="adv3-sub">Гэр бүлийнхэндээ урилгын линк илгээж хамтдаа удмаа бүрдүүлнэ.</div>
-                    </div>
-                    <button type="button" className="adv3-btn" onClick={() => setTab('members')}>
-                      Урих →
-                    </button>
-                  </div>
-                  <div className="adv3-list-item">
-                    <div>
-                      <strong>🌳 Нийтлэг Эх Мод &amp; Шинэ гэр бүлийн холболтууд</strong>
-                      <div className="adv3-sub">Шинэ гэр бүлүүд (жишээ нь Долгор, Баавай, Бадамдорж, Нансалмаагийн салаа) эх модонд холбогдох хүсэлтийг батлах.</div>
-                    </div>
-                    <button type="button" className="adv3-btn is-primary" onClick={() => setTab('ancestry')}>
-                      Хүсэлт батлах ({pendingConnections.length + onboardingRequests.length}) →
-                    </button>
-                  </div>
+                  <button className="adv3-task" onClick={() => showPeople('unconnected')}>
+                    <Link2 size={18} /> Холбоосгүй хүн <b>{available ? orphanPeople.length : '—'}</b><ChevronRight size={16} />
+                  </button>
+                  <button className="adv3-task" onClick={() => showPeople('incomplete')}>
+                    <CircleUserRound size={18} /> Мэдээлэл дутуу хүн <b>{available ? incompletePeople.length : '—'}</b><ChevronRight size={16} />
+                  </button>
+                  <button className="adv3-task" onClick={() => navigate('ancestry')}>
+                    <Inbox size={18} /> Холбох хүсэлт <b>{pendingCount ?? '—'}</b><ChevronRight size={16} />
+                  </button>
                 </section>
 
                 <section className="adv3-card">
-                  <h3>Сүүлийн үйлдлүүд</h3>
-                  {audits.length === 0 ? (
-                    <p className="adv3-sub">Сүүлийн үйлдэл бүртгэгдээгүй байна.</p>
+                  <h2><History size={19} /> Сүүлийн үйлдлүүд</h2>
+                  {loading || auditUnavailable || !audits.length ? (
+                    <p className="adv3-sub">{loading ? 'Ачаалж байна…' : auditUnavailable ? 'Түүхийг ачаалж чадсангүй.' : 'Сүүлийн үйлдэл бүртгэгдээгүй байна.'}</p>
                   ) : (
-                    audits.slice(0, 8).map((log) => (
-                      <div className="adv3-list-item" key={log.id}>
+                    audits.slice(0, expandedAudit ? audits.length : 4).map(log => (
+                      <div className="adv3-event" key={log.id}>
                         <div>
                           <strong>{auditActionLabel(log.action)}</strong>
-                          <div className="adv3-sub">{new Date(log.created_at).toLocaleString('mn-MN')}</div>
+                          <time dateTime={log.created_at}>{new Date(log.created_at).toLocaleString('mn-MN', { dateStyle: 'medium', timeStyle: 'short' })}</time>
                         </div>
                         <span className="adv3-tag">{auditTargetLabel(log.target_type)}</span>
                       </div>
                     ))
+                  )}
+                  {audits.length > 4 && (
+                    <button className="adv3-more" aria-expanded={expandedAudit} onClick={() => setExpandedAudit(!expandedAudit)}>
+                      {expandedAudit ? 'Хураах' : `Бүгдийг харах (${audits.length})`}
+                    </button>
                   )}
                 </section>
               </div>
 
               {adminIdentity.role === 'SUPER_ADMIN' && systemAudits.length > 0 && (
                 <section className="adv3-card" style={{ marginTop: 16 }}>
-                  <h3>🛡️ Системийн ерөнхий аудит лог ({systemAudits.length})</h3>
+                  <h3>Системийн үйлдлийн түүх ({systemAudits.length})</h3>
                   <div style={{ maxHeight: 280, overflowY: 'auto' }}>
                     {systemAudits.map((log) => (
                       <div className="adv3-list-item" key={log.id}>
@@ -1554,8 +1642,8 @@ export default function AdminV3Workspace() {
             <>
               <div className="adv3-head">
                 <div>
-                  <h1>Эх мод &amp; Холбогдох хүсэлтүүд</h1>
-                  <p className="adv3-sub">Шинэ гэр бүлүүд (Долгор, Баавай, Бадамдорж, Нансалмаагийн салаа) Гуулингийнхны нэгдсэн Эх модонд холбогдох хүсэлтийг эндээс 1 товшилтоор батална.</p>
+                  <h1>Холбох хүсэлтүүд</h1>
+                  <p className="adv3-sub">Ургийн модонд нэгдэх хүсэлтүүдийг хянаж шийдвэрлэнэ.</p>
                 </div>
                 <Link href="/tree" className="adv3-btn">
                   🌳 Удмын мод үзэх →
@@ -1563,11 +1651,17 @@ export default function AdminV3Workspace() {
               </div>
               <MongolianOrnamentBand />
 
+              {requestsReady === false && (
+                <div className="adv3-warning" role="alert">
+                  Зарим хүсэлтийг ачаалж чадсангүй.
+                  <button className="adv3-btn" onClick={() => void refreshGlobalAdminData(adminIdentity.role)}>Дахин ачаалах</button>
+                </div>
+              )}
               {onboardingApiAvailable && (
               <div className="adv3-card" style={{ marginBottom: 16 }}>
                 <h3>🧭 Шинэ гишүүний удмаа баталгаажуулах хүсэлтүүд ({onboardingRequests.length})</h3>
                 <p className="adv3-sub" style={{ marginTop: -4, marginBottom: 12 }}>
-                  Шинээр бүртгүүлсэн гишүүний асуумж болон нэмсэн ойрын төрлүүдийг 1 товшилтоор баталж, имэйлтэй төрлүүдэд нь автоматаар аккаунт үүсгэнэ. Гадны хуурамч хүн бол шууд <strong>Хаах (Ban)</strong> дарна.
+                  Батлахын өмнө гишүүний мэдээлэл, төрөл садны холбоог шалгана уу. Батлахад имэйлтэй төрөл саданд бүртгэл үүснэ.
                 </p>
                 {onboardingRequests.length === 0 ? (
                   <p className="adv3-sub">Одоогоор хүлээгдэж буй шинэ гишүүний асуумж алга байна.</p>
@@ -1814,8 +1908,8 @@ export default function AdminV3Workspace() {
             <>
               <div className="adv3-head">
                 <div>
-                  <h1>Хүмүүс &amp; Холбоос</h1>
-                  <p className="adv3-sub">Эзэмшигч болон Засагч бүр хүн нэмэх, зураг/намтар засах, холбогдоогүй хүнийг модонд холбох боломжтой.</p>
+                  <h1>Хүмүүс ба холбоос</h1>
+                  <p className="adv3-sub">Хүний мэдээллийг засаж, гэр бүлийн холбоосыг бүртгэнэ.</p>
                 </div>
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                   {adminIdentity.role === 'SUPER_ADMIN' && (
@@ -1985,13 +2079,13 @@ export default function AdminV3Workspace() {
                     Мэдээлэл дутуу ({incompletePeople.length})
                   </button>
                   <button type="button" className={peopleFilter === 'unconnected' ? 'is-on' : ''} onClick={() => setPeopleFilter('unconnected')}>
-                    🔗 Холбогдоогүй ({orphanPeople.length})
+                    Холбогдоогүй ({orphanPeople.length})
                   </button>
                 </div>
                 <input
                   className="adv3-search"
                   type="search"
-                  placeholder="Нэрээр хайх…"
+                  aria-label="Хүний нэрээр хайх" placeholder="Нэрээр хайх…"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                 />
@@ -1999,6 +2093,9 @@ export default function AdminV3Workspace() {
 
               <div className="adv3-card">
                 <div className="adv3-table-wrap">
+                  {!filteredPeople.length && (
+                    <p role="status">{loading ? 'Ачаалж байна…' : familyUnavailable ? 'Мэдээлэл бүрэн ирсэнгүй.' : 'Тохирох хүн олдсонгүй.'}</p>
+                  )}
                   <table className="adv3-table">
                     <thead>
                       <tr>
@@ -2045,7 +2142,7 @@ export default function AdminV3Workspace() {
                             </td>
                             <td>
                               {isOrphan ? (
-                                <span className="adv3-tag is-danger">🔗 Холбогдоогүй</span>
+                                <span className="adv3-tag is-danger">Холбогдоогүй</span>
                               ) : !p.profile_photo_url ? (
                                 <span className="adv3-tag is-warn">Зураг дутуу</span>
                               ) : (
@@ -2063,7 +2160,7 @@ export default function AdminV3Workspace() {
                                     onChange={(e) => {
                                       const f = e.target.files?.[0];
                                       e.target.value = '';
-                                      if (f) void handleDirectPhotoUpload(p, f);
+                                      if (f) void handleDirectPhotoUpload(p, f, Date.now());
                                     }}
                                   />
                                 </label>
@@ -2098,7 +2195,7 @@ export default function AdminV3Workspace() {
 
                 {/* Inline Direct Person Editor + Before/After Diff */}
                 {editingPerson && (
-                  <form className="adv3-editor-drawer" onSubmit={prepareDiff}>
+                  <form ref={editorRef} tabIndex={-1} className="adv3-editor-drawer" onSubmit={prepareDiff}>
                     <h3>{personName(editingPerson)} — Шууд засах</h3>
                     <div className="adv3-form-grid">
                       <label>Овог<input value={editForm.last_name} onChange={(e) => setEditForm({ ...editForm, last_name: e.target.value })} /></label>
@@ -2147,20 +2244,8 @@ export default function AdminV3Workspace() {
                 )}
 
                 {/* Universal Multi-Link Relationship Manager Panel (Parents, Spouses, Unlimited Children) */}
-                {linkingPerson && (() => {
-                  const personMap = new Map(people.map((x) => [x.id, x]));
-                  const parentEdges = (tree?.parent_child_relationships ?? []).filter((e) => e.child_id === linkingPerson.id);
-                  const childEdges = (tree?.parent_child_relationships ?? []).filter((e) => e.parent_id === linkingPerson.id);
-                  const marriageEdges = (tree?.marriages ?? []).filter(
-                    (m) => m.person_1_id === linkingPerson.id || m.person_2_id === linkingPerson.id,
-                  );
-                  const spouseNames = marriageEdges
-                    .map((m) => personMap.get(m.person_1_id === linkingPerson.id ? m.person_2_id : m.person_1_id))
-                    .filter(Boolean)
-                    .map((sp) => personName(sp!));
-
-                  return (
-                    <form className="adv3-editor-drawer" onSubmit={handleLinkOrphan}>
+                {linkingPerson && (
+                    <form ref={editorRef} tabIndex={-1} className="adv3-editor-drawer" onSubmit={handleLinkOrphan}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 10 }}>
                         <h3 style={{ margin: 0 }}>🔗 {personName(linkingPerson)} — Удмын холбоосууд</h3>
                         <button type="button" className="adv3-btn" onClick={() => { setLinkingPerson(null); setLinkTargetIds([]); }}>Хаах</button>
@@ -2341,8 +2426,7 @@ export default function AdminV3Workspace() {
                         </div>
                       </div>
                     </form>
-                  );
-                })()}
+                )}
               </div>
             </>
           )}
@@ -2352,7 +2436,7 @@ export default function AdminV3Workspace() {
             <>
               <div className="adv3-head">
                 <div>
-                  <h1>Гишүүд &amp; Урилга</h1>
+                  <h1>Гишүүд ба урилга</h1>
                   <p className="adv3-sub">Гэр бүлийн гишүүдийн эрх болон имэйл урилга удирдах</p>
                 </div>
               </div>
@@ -2446,7 +2530,7 @@ export default function AdminV3Workspace() {
             <>
               <div className="adv3-head">
                 <div>
-                  <h1>Данс &amp; Мэдэгдэл</h1>
+                  <h1>Данс ба мэдэгдэл</h1>
                   <p className="adv3-sub">Дээд хандивын дансны булан, нийтийн мэдэгдэл болон өвийн сангийн хяналт</p>
                 </div>
               </div>
@@ -2591,7 +2675,7 @@ export default function AdminV3Workspace() {
             <>
               <div className="adv3-head">
                 <div>
-                  <h1>Эрх &amp; Тохиргоо</h1>
+                  <h1>Эрх ба тохиргоо</h1>
                   <p className="adv3-sub">Эзэмшигч болон Засагчдын эрх, үндсэн гэр бүлийн тохиргоо</p>
                 </div>
               </div>
@@ -2855,7 +2939,7 @@ export default function AdminV3Workspace() {
             <>
               <div className="adv3-head">
                 <div>
-                  <h1>Түр архив &amp; Хогийн сав</h1>
+                  <h1>Түр архив ба хогийн сав</h1>
                   <p className="adv3-sub">Устгалгүйгээр түр нуух (зөвхөн энэ хөтөч дээр хадгалагдана) эсвэл сервер дээрх устгасан мэдээллээ сэргээх</p>
                 </div>
               </div>

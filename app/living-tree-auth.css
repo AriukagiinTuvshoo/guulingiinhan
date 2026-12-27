@@ -21,7 +21,7 @@
 }
 
 .living-auth-shell[data-lit="true"] {
-  background: var(--auth-bg-lit);
+  background: linear-gradient(100deg, #071b18b0, #0a211c66), url('/heritage-steppe.webp') center / cover;
 }
 
 /* Starfield ambience */
@@ -69,7 +69,7 @@
   min-height: 560px;
   padding: clamp(18px, 2.5vw, 28px);
   border-radius: 28px;
-  background: var(--auth-stage-bg);
+  background: linear-gradient(#0c261fe6, #0b241c99, #0b231ef2);
   color: var(--auth-stage-text);
   border: 1px solid var(--gold-border);
   box-shadow: var(--ui-shadow-md);
@@ -682,4 +682,45 @@
   .living-tree-halo {
     transition: none !important;
   }
+}
+
+.login-method {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+.login-method button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 10px;
+  min-height: 44px;
+  border: 1px solid var(--gold-border);
+  border-radius: 14px;
+  color: inherit;
+  background: var(--gold-soft);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+.login-phone { position: relative; }
+.login-phone span {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  left: 14px;
+  border-right: 1px solid var(--gold-border);
+  padding-right: 12px;
+  font-weight: 600;
+}
+.living-auth-card .authv2-form .login-phone input[type="tel"] {
+  padding-left: 78px;
+  letter-spacing: .08em;
+}
+@media(max-width: 650px) {
+  .living-auth-shell .living-tree-caption { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; }
+  .living-auth-shell .living-tree-canvas { max-width: 120px; aspect-ratio: 560 / 500; }
+  .living-auth-shell .living-branch-cord { height: 18px; }
+  .living-auth-shell .living-branch-trigger { right: -6px; top: 32%; }
 }

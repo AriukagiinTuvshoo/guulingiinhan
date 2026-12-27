@@ -22,7 +22,9 @@ export function BackendWakingBanner() {
       aria-live="polite"
       style={{
         position: 'fixed',
-        top: 12,
+        bottom: 'max(12px, env(safe-area-inset-bottom))',
+        pointerEvents: 'none',
+        width: 'max-content',
         left: '50%',
         transform: 'translateX(-50%)',
         zIndex: 9999,
@@ -40,7 +42,7 @@ export function BackendWakingBanner() {
       }}
     >
       <span aria-hidden="true">⏳</span>
-      <span>Сервер сэрж байна (~25–45 сек хүлээнэ үү)…</span>
+      <span>Сервертэй холбогдож байна…</span>
     </div>
   );
 }

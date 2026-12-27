@@ -63,8 +63,9 @@ const NAV_ITEMS: NavItem[] = [
 ];
 
 const NAV_GROUPS: { label: string; keys: NavItem['key'][] }[] = [
-  { label: 'УДАМ', keys: ['tree', 'people'] },
-  { label: 'ГЭР БҮЛ & ӨВ', keys: ['community', 'news', 'activities', 'chat'] },
+  { label: 'УДАМ', keys: ['dashboard', 'tree', 'people', 'relationships', 'search'] },
+  { label: 'ӨВИЙН САН', keys: ['community', 'stories', 'memories', 'archives'] },
+  { label: 'ГЭР БҮЛ', keys: ['news', 'activities', 'chat'] },
   { label: 'АККАУНТ', keys: ['settings'] },
 ];
 
@@ -589,7 +590,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
           {mobileOpen ? <X size={20} /> : <Menu size={20} />}
         </button>
 
-        <Link className="app-shell__brand" href={familyHref('/tree', currentFamily?.id ?? null)}>
+        <Link className="app-shell__brand" href={familyHref('/dashboard', currentFamily?.id ?? null)}>
           <span className="app-shell__brand-mark" aria-hidden="true">
             <TreeDeciduous size={21} />
           </span>
@@ -788,11 +789,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
                   );
                 }
 
-                const href = item.key === 'settings'
-                  ? familyHref(item.path, currentFamily?.id ?? null)
-                  : item.key === 'dashboard'
-                    ? familyHref(item.path, currentFamily?.id ?? null)
-                    : familyHref(item.path, currentFamily?.id ?? null);
+                const href = familyHref(item.path, currentFamily?.id ?? null);
 
                 return (
                   <Link
@@ -820,7 +817,11 @@ export default function AppShell({ children }: { children: ReactNode }) {
             </div>
 
             <div className="app-shell__sidebar-footer">
-              <p>Өнгөрсөн түүхээ танин мэдэж, өнөөдрийн дурсамжаа ирээдүйд өвлүүлэн үлдээе.</p>
+              {isGlobalAdmin && (
+                <Link href={familyHref('/admin', currentFamily?.id ?? null)} onClick={() => setMobileOpen(false)}>
+                  <ShieldCheck size={16} /> Удирдлагын төв
+                </Link>
+              )}
               <Link href={familyHref('/families', null)} onClick={() => setMobileOpen(false)}>
                 Гэр бүлүүд →
               </Link>

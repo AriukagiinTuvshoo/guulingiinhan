@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { FormEvent, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { ArrowRight, Eye, EyeOff } from 'lucide-react';
+import { ArrowRight, Eye, EyeOff, Mail, Smartphone } from 'lucide-react';
 import { API_BASE, ApiError, api, User } from '../../lib/api';
 import LivingTreeAuthPortal from '../../components/living-tree-auth-portal';
 
@@ -27,6 +27,7 @@ function authError(cause: unknown) {
 
 export default function LoginPage() {
   const router = useRouter();
+  const [phoneMode, setPhoneMode] = useState(false);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -36,7 +37,10 @@ export default function LoginPage() {
   const [resendBusy, setResendBusy] = useState(false);
   const [pendingInvite, setPendingInvite] = useState('');
 
+  const [ready, setReady] = useState(false);
+
   useEffect(() => {
+    setReady(true);
     const hashInvite = new URLSearchParams(window.location.hash.slice(1)).get('invite') || '';
     if (hashInvite) {
       setPendingInvite(hashInvite);
@@ -88,14 +92,22 @@ export default function LoginPage() {
     router.replace('/dashboard');
   }
 
-  async function submitEmail(event: FormEvent<HTMLFormElement>) {
+  async function submitLogin(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError('');
     setNotice('');
     setUnverifiedEmail('');
-    setBusy(true);
     const values = new FormData(event.currentTarget);
-    const identifier = String(values.get('identifier') || '').trim();
+    let identifier = String(values.get('identifier') || '').trim();
+    if (phoneMode) {
+      const local = identifier.replace(/[\s()-]/g, '').replace(/^\+?976(?=\d{8}$)/, '');
+      if (!/^[6-9]\d{7}$/.test(local)) {
+        setError('Монголын 8 оронтой утасны дугаараа оруулна уу.');
+        return;
+      }
+      identifier = '+976' + local;
+    }
+    setBusy(true);
     const wakeTimer = window.setTimeout(() => {
       setNotice('Сервер амарсан горимоос асаж байна, түр хүлээнэ үү (30–50 сек)…');
     }, 4000);
@@ -144,13 +156,12 @@ export default function LoginPage() {
     <LivingTreeAuthPortal
       mode="login"
       regionLabel="ГУУЛИНГИЙНХАН нэвтрэх"
-      headline="Түүхийнхээ дунд буцаж орно."
+      headline="Манай гэр бүлийн түүх"
       subcopy="Алтан мөчир дээр дарж удмын гэрлээ асааж, гэр бүлийнхээ хүмүүс, дурсамж, түүхээ үргэлжлүүлэн хадгалаарай."
     >
       <div className="authv2-heading">
-        <p className="public-home__eyebrow">ХУВИЙН ОРОН ЗАЙ</p>
-        <h2>Нэвтрэх</h2>
-        <p>Гэр бүлийнхээ түүхийг үргэлжлүүлэн хадгалаарай.</p>
+        <h2>{phoneMode ? 'Утсаар нэвтрэх' : 'Тавтай морилно уу'}</h2>
+        <p>{phoneMode ? 'Бүртгэлдээ баталгаажуулсан дугаараа ашиглана уу.' : 'Гэр бүлийнхээ санд нэвтэрнэ үү.'}</p>
       </div>
 
       {notice && <div className="authv2-message authv2-message--success" role="status">{notice}</div>}
@@ -184,9 +195,27 @@ export default function LoginPage() {
         </div>
       )}
 
-      <form className="authv2-form" onSubmit={submitEmail}>
-        <label htmlFor="login-email">Имэйл эсвэл утасны дугаар</label>
-        <input id="login-email" name="identifier" type="text" autoComplete="username" required maxLength={320} aria-invalid={Boolean(error)} aria-describedby={error ? 'login-error' : undefined} />
+      <form method="post" className="authv2-form" onSubmit={submitLogin}>
+        <div className="login-method">
+          <label htmlFor="login-email">{phoneMode ? 'Утасны дугаар' : 'Имэйл эсвэл утасны дугаар'}</label>
+          <button type="button" disabled={busy} onClick={() => {
+            setPhoneMode(!phoneMode);
+            setError('');
+            setUnverifiedEmail('');
+            setNotice('');
+          }}>
+            {phoneMode ? <><Mail size={16} /> Имэйл</> : <><Smartphone size={16} /> Утас</>}
+          </button>
+        </div>
+        <div className={phoneMode ? 'login-phone' : undefined}>
+          {phoneMode && <span>+976</span>}
+          <input key={String(phoneMode)} id="login-email" name="identifier"
+            type={phoneMode ? 'tel' : 'text'} autoComplete="username" required
+            placeholder={phoneMode ? '9911 2233' : 'name@example.com'}
+            maxLength={phoneMode ? 20 : 320}
+            onChange={() => { setError(''); setUnverifiedEmail(''); }}
+            aria-invalid={Boolean(error)} aria-describedby={error ? 'login-error' : undefined} />
+        </div>
         <label htmlFor="login-password">Нууц үг</label>
         <div className="authv2-password">
           <input id="login-password" name="password" type={showPassword ? 'text' : 'password'} autoComplete="current-password" required maxLength={128} aria-invalid={Boolean(error)} aria-describedby={error ? 'login-error' : undefined} />
@@ -195,7 +224,7 @@ export default function LoginPage() {
           </button>
         </div>
         <div className="authv2-forgot-row"><Link href="/password-reset">Нууц үгээ мартсан уу?</Link></div>
-        <button className="authv2-submit" type="submit" disabled={busy}>{busy ? 'Нэвтэрч байна…' : 'Нэвтрэх'} <ArrowRight size={16} /></button>
+        <button className="authv2-submit" type="submit" disabled={!ready || busy}>{busy ? 'Нэвтэрч байна…' : 'Нэвтрэх'} <ArrowRight size={16} /></button>
         {googleEnabled && (
           <>
             <div className="authv2-divider"><span>эсвэл</span></div>

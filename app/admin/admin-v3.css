@@ -5,15 +5,19 @@
 
 .adv3-shell {
   display: grid;
-  grid-template-columns: 244px 1fr;
+  --admin-line: color-mix(in srgb, var(--ink) 13%, transparent);
+  --admin-serif: var(--font-noto-serif), Georgia, serif;
+  grid-template-columns: 250px minmax(0, 1fr);
   min-height: 100dvh;
   background: var(--bg);
   color: var(--ink);
-  font-family: var(--font-noto-serif), "Noto Serif", Georgia, serif;
+  font-family: system-ui, sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
 }
 
 .adv3-sidebar {
-  background: var(--sb);
+  background: linear-gradient(170deg, var(--sb), color-mix(in srgb, var(--sb) 88%, black));
   color: var(--sbt);
   padding: 20px 14px;
   display: flex;
@@ -26,22 +30,24 @@
   border-right: 1.5px solid color-mix(in srgb, var(--gold) 35%, transparent);
 }
 
-.adv3-logo {
-  font-family: var(--font-philosopher), "Philosopher", Georgia, serif;
-  font-weight: 700;
-  letter-spacing: 0.14em;
-  color: var(--goldl);
-  font-size: 19px;
-  padding: 0 10px 2px;
+.adv3-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 6px 26px;
+  margin-bottom: 16px;
+  color: inherit;
+  font: bold 17px var(--font-noto-serif), Georgia, serif;
+  text-decoration: none;
+  border-bottom: 1px solid color-mix(in srgb, currentColor 18%, transparent);
 }
-
-.adv3-sublogo {
-  font-size: 11px;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: color-mix(in srgb, var(--sbt) 72%, transparent);
-  padding: 0 10px 18px;
+.adv3-brand svg { color: currentColor; }
+.adv3-brand small {
+  display: block;
+  font: 12px/1.8 system-ui, sans-serif;
+  opacity: .8;
 }
+.adv3-mobile-nav { display: none; }
 
 .adv3-nav-btn {
   display: flex;
@@ -180,49 +186,20 @@
   margin: 4px 0 0;
 }
 
-.adv3-kpi-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: 14px;
-  margin-bottom: 18px;
-}
-
-.adv3-kpi {
-  background: var(--card);
-  border: 1.5px solid var(--goldl);
-  border-radius: 16px;
-  padding: 16px 18px;
-}
-
-.adv3-kpi b {
-  display: block;
-  font-family: var(--font-philosopher), "Philosopher", Georgia, serif;
-  font-size: 34px;
-  line-height: 1.05;
-  color: var(--pr);
-}
-
-.adv3-kpi span {
-  font-size: 11.5px;
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
-  color: var(--gt);
-  font-weight: 700;
-}
-
 .adv3-two-col {
   display: grid;
-  grid-template-columns: 1.35fr 1fr;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
   gap: 16px;
   align-items: start;
 }
 
 .adv3-card {
   background: var(--card);
-  border: 1.5px solid var(--goldl);
+  min-width: 0;
+  border: 1px solid var(--admin-line);
   border-radius: 18px;
   padding: 20px;
-  box-shadow: 0 8px 24px color-mix(in srgb, var(--hd) 7%, transparent);
+  box-shadow: 0 4px 16px color-mix(in srgb, var(--hd) 4%, transparent);
 }
 
 .adv3-card h2,
@@ -374,7 +351,7 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  min-height: 34px;
+  min-height: 40px;
   padding: 0 12px;
   border-radius: 9px;
   font: inherit;
@@ -537,78 +514,228 @@
 }
 
 @media (max-width: 960px) {
-  .adv3-shell {
-    grid-template-columns: 1fr;
-  }
+  .adv3-shell { grid-template-columns: minmax(0, 1fr); }
   .adv3-sidebar {
-    position: sticky;
-    top: 0;
-    z-index: 40;
     height: auto;
-    flex-direction: row;
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
-    scrollbar-width: none;
-    padding: 8px 10px;
-    gap: 6px;
-    border-right: 0;
-    border-bottom: 1.5px solid color-mix(in srgb, var(--gold) 35%, transparent);
-  }
-  .adv3-sidebar::-webkit-scrollbar {
-    display: none;
-  }
-  .adv3-nav {
     display: flex;
     flex-direction: row;
-    flex-wrap: nowrap;
-    gap: 6px;
-  }
-  .adv3-nav-btn {
-    flex: 0 0 auto;
-    white-space: nowrap;
-    padding: 8px 12px;
-    font-size: 13px;
-    min-height: 40px;
-  }
-  .adv3-logo,
-  .adv3-sublogo,
-  .adv3-sidebar-footer {
-    display: none;
-  }
-  .adv3-topbar {
-    padding: 10px 12px;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 16px;
+    z-index: 42;
     gap: 8px;
-    flex-wrap: wrap;
   }
-  .adv3-topbar .theme-dots {
-    padding: 3px 5px;
-    gap: 4px;
+  .adv3-brand { padding: 0; margin: 0; border: none; font-size: 15px; }
+  .adv3-sidebar .adv3-nav-btn, .adv3-sidebar-footer { display: none; }
+  .adv3-mobile-nav {
+    display: block;
+    min-width: 0;
+    width: min(46%, 235px);
+    padding: 8px;
+    border-radius: 10px;
+    color: var(--hd);
+    background: var(--card);
+    border: 0;
+    min-height: 44px;
   }
-  .adv3-topbar .theme-dot {
-    width: 19px;
-    height: 19px;
-  }
-  .adv3-kpi-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px;
-  }
-  .adv3-kpi-card {
-    padding: 14px 12px;
-  }
-  .adv3-kpi-card strong {
-    font-size: 28px;
-  }
-  .adv3-two-col {
-    grid-template-columns: 1fr;
-  }
-  .adv3-content {
-    padding: 14px 12px 32px;
-  }
+  .adv3-topbar { position: static; padding: 10px 16px; gap: 8px; }
+  .adv3-two-col { grid-template-columns: minmax(0, 1fr); }
+  .adv3-content { padding: 16px 14px 48px; }
   .adv3-modal {
     width: calc(100vw - 16px);
     max-height: 90dvh;
     overflow-y: auto;
     padding: 16px;
   }
+}
+
+/* Overview and shared controls */
+.adv3-shell button:focus-visible, .adv3-shell a:focus-visible, .adv3-shell select:focus-visible {
+  outline: 3px solid var(--gold);
+  outline-offset: 3px;
+}
+.adv3-shell .adv3-topbar { border-color: var(--admin-line); min-height: 72px; }
+.adv3-shell .adv3-family-pill, .adv3-shell .adv3-family-select {
+  border-radius: 10px;
+  max-width: 100%;
+  border: 1px solid var(--admin-line);
+  min-height: 42px;
+  overflow-wrap: anywhere;
+}
+.adv3-role, .adv3-overview h2, .adv3-task, .adv3-banner button, .adv3-warning {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.adv3-role { font-weight: 600; color: var(--hd); }
+.adv3-topbar-right { gap: 18px; }
+.adv3-shell .adv3-head h1, .adv3-shell .adv3-card :is(h2,h3) {
+  font-family: var(--admin-serif);
+  letter-spacing: -.025em;
+}
+.adv3-shell .adv3-card :is(h2,h3) { font-size: 18px; line-height: 1.45; }
+.adv3-banner {
+  background: linear-gradient(90deg,#092f28ef,#0f302693 44%,#10251c05 88%),
+    url('/heritage-steppe.webp') center 44% / cover;
+  border-radius: 20px;
+  padding: clamp(24px, 3vw, 46px);
+}
+.adv3-banner h1 {
+  margin: 0 0 24px;
+  font: 700 clamp(26px, 2.8vw, 44px)/1.25 var(--admin-serif);
+  color: #fff9eb;
+  letter-spacing: -.045em;
+}
+.adv3-banner .adv3-actions { gap: 10px; }
+.adv3-banner button, .adv3-task, .adv3-more, .adv3-metrics button {
+  cursor: pointer;
+  font: inherit;
+  border: 0;
+  background: transparent;
+  color: var(--hd);
+  text-align: left;
+  transition: background-color .18s, border-color .18s;
+}
+.adv3-banner button {
+  background: #f6d18e;
+  color: #143428;
+  min-height: 44px;
+  border-radius: 11px;
+  padding: 0 18px;
+  font-weight: 650;
+}
+.adv3-banner button + button { color: #fff8e8; background: #112d22a6; border: 1px solid #fff8e899; }
+.adv3-banner button:hover { background: #fff8e8; color: #143428; }
+.adv3-metrics {
+  display: grid;
+  grid-template-columns: repeat(4,minmax(0,1fr));
+  gap: 14px;
+  margin: 20px 0;
+}
+.adv3-metrics button {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  justify-items: start;
+  align-items: start;
+  gap: 5px;
+  border: 1px solid var(--admin-line);
+  border-radius: 16px;
+  padding: 18px 20px;
+  background: var(--card);
+}
+.adv3-metrics svg:first-child {
+  width: 40px;
+  height: 40px;
+  padding: 9px;
+  color: #186952;
+  background: #dff0e7;
+  border-radius: 12px;
+}
+.adv3-metrics button:nth-child(2) svg:first-child { color: #355d87; background: #e0edf9; }
+.adv3-metrics button:nth-child(3) svg:first-child { color: #935714; background: #ffedcd; }
+.adv3-metrics button:nth-child(4) svg:first-child { color: #714b81; background: #f1e7f7; }
+.adv3-metrics svg:last-child { grid-area: 1 / 2; opacity: .6; }
+.adv3-metrics strong { grid-area: 2 / 1 / 3 / 3; font-size: 32px; line-height: 1.2; margin-top: 6px; }
+.adv3-metrics span { grid-column: 1/-1; color: color-mix(in srgb, var(--ink) 82%, var(--card)); font-size: 13px; font-weight: 550; }
+.adv3-metrics button:hover { border-color: var(--gold); }
+.adv3-warning { margin: 0 0 18px; flex-wrap: wrap; }
+.adv3-overview { align-items: stretch; }
+.adv3-overview .adv3-card { padding: 24px; }
+.adv3-progress {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  color: color-mix(in srgb, var(--ink) 82%, var(--card));
+  margin: 14px 0;
+  font-size: 13px;
+}
+.adv3-progress strong { font-size: 32px; color: var(--hd); }
+.adv3-progress progress {
+  appearance: none;
+  background: var(--admin-line);
+  border: 0;
+  height: 9px;
+  width: 100%;
+  border-radius: 12px;
+  overflow: hidden;
+}
+.adv3-progress progress::-webkit-progress-bar { background: transparent; }
+.adv3-progress progress::-webkit-progress-value { background: var(--pr); border-radius: 12px; }
+.adv3-progress progress::-moz-progress-bar { background: var(--pr); }
+.adv3-task { width: 100%; padding: 16px 0; font-weight: 550; }
+.adv3-task b { margin-left: auto; }
+.adv3-task + .adv3-task, .adv3-event + .adv3-event { border-top: 1px solid var(--admin-line); }
+.adv3-task:hover, .adv3-more:hover { background: var(--bg2); }
+.adv3-event { display: flex; align-items: center; gap: 12px; padding: 11px 0; font-size: 13px; }
+.adv3-event::before { content: ''; flex: none; background: var(--gold); width: 7px; height: 7px; border-radius: 50%; }
+.adv3-event time { display: block; color: color-mix(in srgb, var(--ink) 82%, var(--card)); font-size: 12px; }
+.adv3-event .adv3-tag { margin-left: auto; }
+.adv3-more { padding: 10px 0; font-weight: 600; }
+.adv3-shell .adv3-table-wrap { overflow-x: auto; }
+.adv3-shell .adv3-table tbody tr:hover { background: var(--bg2); }
+.adv3-search { min-width: 0; max-width: 100%; }
+.adv3-shell .adv3-head, .adv3-shell .adv3-list-item { flex-wrap: wrap; }
+.adv3-shell .adv3-list-item > div { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 1130px) {
+  .adv3-metrics button { padding: 14px; }
+  .adv3-overview .adv3-card { padding: 18px; }
+  .adv3-role { display: none; }
+}
+@media (max-width: 720px) {
+  .adv3-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 14px 0; }
+  .adv3-metrics strong { font-size: 26px; }
+  .adv3-metrics button { gap: 3px; }
+  .adv3-metrics svg:first-child { width: 34px; height: 34px; padding: 7px; }
+  .adv3-banner { padding: 24px 16px; }
+  .adv3-banner .adv3-actions { gap: 6px; }
+  .adv3-banner button { padding: 0 10px; gap: 5px; font-size: 13px; }
+  .adv3-topbar-right { gap: 8px; }
+  .adv3-shell .adv3-btn { min-height: 44px; }
+  .adv3-shell .adv3-form-grid { grid-template-columns: minmax(0,1fr); }
+  .adv3-shell .adv3-card { padding: 15px; overflow-wrap: anywhere; }
+  .adv3-toolbar .hush-seg { flex-wrap: wrap; width: 100%; }
+  .adv3-toolbar .hush-seg button { min-height: 44px; }
+  .adv3-shell input, .adv3-shell select, .adv3-shell textarea { min-width: 0; max-width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .adv3-shell button { transition: none; }
+}
+
+html[data-th="mn"] .adv3-shell {
+  --sb: #10372f;
+  --sbt: #f6f2e8;
+  --hd: #153f35;
+  --ink: #243f39;
+  --gt: #4c635b;
+  --bg: #f4f5f0;
+  --card: #fffefa;
+  --pr: #14604d;
+  --pt: #fffefa;
+}
+.adv3-editor-drawer { scroll-margin-top: 105px; }
+.adv3-sidebar-footer a { text-decoration: none; }
+.adv3-table .adv3-person-cell { min-width: 145px; }
+.adv3-table td:last-child { min-width: 200px; }
+.adv3-shell .adv3-search { min-height: 44px; }
+@media (max-width: 780px) {
+  .adv3-toolbar .hush-seg { border-radius: 12px; }
+  .adv3-toolbar .adv3-search { width: 100%; }
+  .adv3-table, .adv3-table tbody { display: block; }
+  .adv3-table thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .adv3-table tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0,1fr) auto;
+    align-items: center;
+    gap: 10px;
+    padding: 14px 0;
+    border-bottom: 1px solid var(--admin-line);
+  }
+  .adv3-shell .adv3-table tbody tr.is-orphan td { background: transparent; }
+  .adv3-table tbody td { padding: 0; border: none; min-width: 0; }
+  .adv3-table td:first-child, .adv3-table td:last-child { grid-column: 1/-1; }
+  .adv3-table td:nth-child(3) { text-align: right; }
+  .adv3-table .adv3-actions { gap: 6px; }
+  .adv3-table .adv3-btn { padding: 0 9px; }
+  .adv3-banner { background-image: linear-gradient(90deg,#092f28ea,#0f302665),url('/heritage-steppe.webp'); }
 }

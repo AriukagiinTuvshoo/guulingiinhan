@@ -43,7 +43,7 @@ type OnboardingOptions = {
   nodes: AncestorNode[];
 };
 
-const GENERATIONS = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+const GENERATIONS = [3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
 
 export default function OnboardingQuizCard({
   onNotice,
@@ -100,19 +100,15 @@ export default function OnboardingQuizCard({
     void load();
   }, [load]);
 
+  const pendingOnboarding = quiz?.pending_request?.request_kind === 'onboarding';
   const anchorCandidates = useMemo(() => {
     if (!options || !branchId) return [];
     return options.nodes
-      .filter((n) => n.branch_root_id === branchId && n.generation < generation)
+      .filter(node => node.branch_root_id === branchId && node.id !== quiz?.linked_person_id
+        && (pendingOnboarding ? node.generation < generation : node.generation === generation - 1))
       .sort((a, b) => a.generation - b.generation || a.name.localeCompare(b.name, 'mn'));
-  }, [options, branchId, generation]);
-
-  useEffect(() => {
-    if (!editing || !branchId) return;
-    if (anchorCandidates.length > 0 && !anchorCandidates.some((n) => n.id === anchorId)) {
-      setAnchorId(anchorCandidates[0].id);
-    }
-  }, [anchorCandidates, anchorId, branchId, editing]);
+  }, [options, branchId, generation, pendingOnboarding, quiz?.linked_person_id]);
+  const validAnchor = anchorCandidates.some(node => node.id === anchorId);
 
   if (unavailable) return null;
 
@@ -122,7 +118,7 @@ export default function OnboardingQuizCard({
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    if (saving || !branchId || !anchorId) return;
+    if (saving || !branchId || !validAnchor) return;
     setSaving(true);
     setLocalError('');
     try {
@@ -313,13 +309,16 @@ export default function OnboardingQuizCard({
           </div>
 
           <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-            <span style={{ fontSize: 12.5, fontWeight: 700 }}>Хамгийн ойрын бүртгэлтэй өвөг / эцэг эх</span>
+            <span style={{ fontSize: 12.5, fontWeight: 700 }}>{pendingOnboarding ? 'Хамгийн ойрын бүртгэлтэй өвөг / эцэг эх' : 'Бүртгэлтэй эцэг эсвэл эх'}</span>
             <select
-              value={anchorId}
+              value={validAnchor ? anchorId : ''}
               onChange={(e) => setAnchorId(e.target.value)}
               required
               style={{ minHeight: 44 }}
             >
+              <option value="" disabled>
+                {anchorCandidates.length ? 'Хүн сонгох' : 'Энэ үеийн хүн бүртгэгдээгүй байна'}
+              </option>
               {anchorCandidates.map((node) => (
                 <option key={node.id} value={node.id}>
                   {node.name} ({node.generation}-р үе)
@@ -354,7 +353,7 @@ export default function OnboardingQuizCard({
             <button
               type="submit"
               className="dash-tree-showcase__open"
-              disabled={saving || !branchId || !anchorId}
+              disabled={saving || !branchId || !validAnchor}
               style={{ minHeight: 44, display: 'inline-flex', alignItems: 'center', gap: 7, cursor: 'pointer' }}
             >
               {canDirectEdit ? <Check size={15} /> : <Send size={15} />}

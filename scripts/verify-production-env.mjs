@@ -1,3 +1,17 @@
+const siteUrl = process.env.NEXT_PUBLIC_SITE_URL?.trim();
+if (siteUrl) {
+  try {
+    const site = new URL(siteUrl);
+    if (site.protocol !== 'https:' || site.username || site.password ||
+        site.pathname !== '/' || site.search || site.hash) {
+      throw new Error();
+    }
+  } catch {
+    console.error('NEXT_PUBLIC_SITE_URL must be an HTTPS origin without credentials, path, query or fragment.');
+    process.exit(1);
+  }
+}
+
 const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL?.trim();
 
 if (!apiBase) {

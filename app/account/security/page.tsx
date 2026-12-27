@@ -4,8 +4,9 @@ import Link from 'next/link';
 import { FormEvent, Suspense, useEffect, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Check, Globe2, Mail, Phone, RefreshCw, ShieldCheck, UserRound } from 'lucide-react';
+import GoogleLinkButton from '../../../components/google-link-button';
 import PhoneVerification from '../../../components/phone-verification';
-import { ApiError, api } from '../../../lib/api';
+import { API_BASE, ApiError, api } from '../../../lib/api';
 
 type Identity = { id: string; provider: string; display_identifier: string | null; verified: boolean; created_at: string };
 
@@ -32,7 +33,6 @@ function AccountSecurityContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const familyId = searchParams.get('family')?.trim() ?? '';
-  const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL?.trim() ?? '';
   const [identities, setIdentities] = useState<Identity[]>([]);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -138,12 +138,12 @@ function AccountSecurityContent() {
           <p>Шинэ дугаар баталгаажсаны дараа хуучин дугаар солигдоно. Нэвтрэхэд SMS шаардахгүй.</p>
           <PhoneVerification purpose="account" currentPhone={phoneIdentity?.verified ? '' : phoneIdentity?.display_identifier ?? ''} onVerified={() => { void load(); setNotice('Утасны дугаар баталгаажиж хадгалагдлаа.'); }} />
         </article>
-        <article className="settings-card settings-action-card"><div className="settings-action-copy"><div className="settings-action-title"><Globe2 size={17} /><div><strong>Google аккаунт</strong><span>{google?.display_identifier || 'Холбогдоогүй'}</span></div></div><p>Үйлчилгээ идэвхтэй үед Google аккаунтаа холбож болно.</p></div>{google ? <span className="settings-status settings-status--verified"><Check size={13} /> Холбогдсон</span> : googleEnabled && apiBase ? <form method="post" action={apiBase + '/auth/me/google/start'}><button className="settings-button settings-button--light" type="submit">Google account холбох</button></form> : <span className="settings-status settings-status--pending">{googleEnabled ? 'Тохиргоо дутуу' : 'Одоогоор боломжгүй'}</span>}</article>
+        <article className="settings-card settings-action-card"><div className="settings-action-copy"><div className="settings-action-title"><Globe2 size={17} /><div><strong>Google аккаунт</strong><span>{google?.display_identifier || 'Холбогдоогүй'}</span></div></div><p>Үйлчилгээ идэвхтэй үед Google аккаунтаа холбож болно.</p></div>{google ? <span className="settings-status settings-status--verified"><Check size={13} /> Холбогдсон</span> : googleEnabled && API_BASE ? <GoogleLinkButton className="settings-button settings-button--light">Google аккаунт холбох</GoogleLinkButton> : <span className="settings-status settings-status--pending">{googleEnabled ? 'Тохиргоо дутуу' : 'Одоогоор боломжгүй'}</span>}</article>
       </div></section>
       <section className="settings-section" aria-labelledby="security-email-title">
         <h2 id="security-email-title">Имэйл холбох эсвэл солих</h2>
         <p>Шинэ хаягаа баталгаажуулсны дараа имэйл солигдож, бүх төхөөрөмжөөс гарна.</p>
-        <form className="settings-inline-form" onSubmit={changeEmail}>
+        <form method="post" className="settings-inline-form" onSubmit={changeEmail}>
           <label htmlFor="security-new-email">Шинэ имэйл</label><input id="security-new-email" name="email" type="email" autoComplete="email" maxLength={320} required />
           <label htmlFor="security-email-password">Одоогийн нууц үг</label><input id="security-email-password" name="current_password" type="password" autoComplete="current-password" maxLength={128} />
           <button className="settings-button settings-button--dark" disabled={busy}>Баталгаажуулах холбоос илгээх</button>
@@ -152,7 +152,7 @@ function AccountSecurityContent() {
       <section id="password" className="settings-section" aria-labelledby="security-password-title">
         <h2 id="security-password-title">Нууц үг өөрчлөх</h2>
         <p>Нууц үг шинэчлэгдсэний дараа бүх төхөөрөмжөөс гарна. Шинээр нэвтэрнэ үү.</p>
-        <form className="settings-inline-form" onSubmit={changePassword}>
+        <form method="post" className="settings-inline-form" onSubmit={changePassword}>
           <label htmlFor="security-current-password">Одоогийн нууц үг</label><input id="security-current-password" name="current_password" type="password" autoComplete="current-password" maxLength={128} />
           <label htmlFor="security-new-password">Шинэ нууц үг</label><input id="security-new-password" name="password" type="password" autoComplete="new-password" minLength={8} maxLength={128} required />
           <label htmlFor="security-password-confirm">Нууц үгээ давтах</label><input id="security-password-confirm" name="confirm" type="password" autoComplete="new-password" minLength={8} maxLength={128} required />

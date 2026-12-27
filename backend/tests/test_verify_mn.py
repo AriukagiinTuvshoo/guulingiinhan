@@ -1,3 +1,4 @@
+import json
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
@@ -211,3 +212,37 @@ def test_provider_errors_do_not_leak_credentials_or_response(monkeypatch, status
         VerifyMNProvider("private-test-key").create("+97699112233", "123456")
     assert caught.value.status_code == 503
     assert "private" not in str(caught.value)
+
+
+@pytest.mark.parametrize("conflicts", [1, 3])
+def test_provider_conflict_retries_with_fresh_sms(client, monkeypatch, conflicts):
+    register_verified(client, "conflict@example.com")
+    app.dependency_overrides[get_verification_provider] = lambda: VerifyMNProvider("test-key")
+    attempts = []
+
+    def respond(request):
+        payload = json.loads(request.content)
+        attempts.append(payload["text"])
+        if len(attempts) <= conflicts:
+            return httpx.Response(409, request=request, json={"code": "Conflict"})
+        return httpx.Response(201, request=request, json={
+            **payload, "sessionId": str(uuid4()), "shortcode": "144773",
+            "displayInstruction": "Send SMS",
+            "expiresAt": (datetime.now(UTC) + timedelta(minutes=5)).isoformat(),
+        })
+
+    client_class = httpx.Client
+    monkeypatch.setattr(httpx, "Client", lambda **kwargs: client_class(
+        transport=httpx.MockTransport(respond), **kwargs))
+    result = client.post("/api/v1/auth/me/phone/verification/request",
+                         json={"phone": "99112233", "current_password": TEST_PASSWORD})
+    if conflicts == 3:
+        assert result.status_code == 503
+        assert len(attempts) == 3
+    else:
+        assert result.status_code == 202
+        output = result.json()
+        assert len(attempts) == 2
+        assert output["sms_text"] == attempts[-1]
+        assert output["sms_uri"] == f"sms:144773?body={attempts[-1]}"
+    assert attempts[0] != attempts[1]

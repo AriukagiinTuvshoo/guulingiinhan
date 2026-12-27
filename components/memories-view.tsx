@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import '../app/stories/collection.css';
 import MemoryInteractions from './memory-interactions';
 import ContextualPersonSearch from './contextual-person-search';
 import HeritageBranchFilter from './heritage-branch-filter';
@@ -158,6 +159,9 @@ function MemoriesPageContent({ createMode = false }: { createMode?: boolean }) {
     setError('');
     setComposerError('');
     setShowComposer(createMode);
+  }, [familyId, createMode]);
+
+  useEffect(() => {
     if (!familyId || createMode) { setLoading(false); return; }
     void loadMemories(familyId, 1);
   }, [familyId, loadMemories, createMode]);
@@ -334,21 +338,20 @@ function MemoriesPageContent({ createMode = false }: { createMode?: boolean }) {
   const pageCount = memories ? Math.max(1, Math.ceil(memories.total / PAGE_SIZE)) : 1;
 
   return (
-    <main className="memories-page">
+    <main className="memories-page family-collection">
       <section className="memories-shell">
         <nav className="memories-breadcrumb" aria-label="Замын мөр">
           <Link href={family ? `/tree?family=${encodeURIComponent(family.id)}` : '/tree'}>← Удмын мод</Link>
-          <span>Дурсамж</span>
         </nav>
 
         <header className="memories-hero">
           <div>
-            <p className="memories-eyebrow">ГУУЛИНГИЙНХАН · ДУРСАМЖИЙН САН</p>
+            <p className="memories-eyebrow">{family?.name ?? 'Гуулингийнхан'}</p>
             <h1>{createMode ? 'Шинэ дурсамж' : 'Гэр бүлийн дурсамж'}</h1>
-            <p>Өдөр тутмын жижиг мөчөөс эхлээд үе дамжин үлдэх гэрэл зураг, тэмдэглэлүүдээ гэр бүлийнхээ орчинд цэгцтэй хадгал.</p>
+            <p>Зурган дээрх хүмүүсээ тэмдэглэж, хамт өнгөрүүлсэн мөчөө бичиж үлдээгээрэй.</p>
           </div>
           <div className="memories-hero-actions">
-            {families.length > 0 && (
+            {(families.length > 1 || !familyId) && (
               <label className="memories-family-picker">
                 <span>Гэр бүл</span>
                 <select value={familyId} onChange={(event) => chooseFamily(event.target.value)} aria-label="Гэр бүл сонгох" disabled={busy}>
@@ -462,7 +465,10 @@ function MemoriesPageContent({ createMode = false }: { createMode?: boolean }) {
           </section>
         )}
 
-        {!createMode && familyId && <form className="heritage-filters" onSubmit={(event) => {
+        {!createMode && familyId && <form key={familyId} id="memory-filters" className="heritage-filters" aria-label="Дурсамж шүүх" onReset={() => {
+          setFilterPersonName('');
+          setFilters({ q: '', year: '', memory_date: '', person_id: '', branch_id: '' });
+        }} onSubmit={(event) => {
           event.preventDefault(); const values = new FormData(event.currentTarget);
           setFilters((current) => ({ ...current, q: String(values.get('q') ?? ''), year: String(values.get('year') ?? ''), memory_date: String(values.get('memory_date') ?? '') }));
         }}>
@@ -473,7 +479,7 @@ function MemoriesPageContent({ createMode = false }: { createMode?: boolean }) {
           <ContextualPersonSearch key={familyId} familyId={familyId} onSelect={(id, name) => { setFilterPersonName(name); setFilters((current) => ({ ...current, person_id: id })); }} />
           {filters.person_id && <button type="button" onClick={() => { setFilters((current) => ({ ...current, person_id: '' })); setFilterPersonName(''); }}>{filterPersonName} ×</button>}
           <button type="submit">Хайх</button>
-          <button type="reset" onClick={() => { setFilterPersonName(''); setFilters({ q: '', year: '', memory_date: '', person_id: '', branch_id: '' }); }}>Цэвэрлэх</button>
+          <button type="reset">Цэвэрлэх</button>
         </form>}
         {!createMode && ((loading || contextLoading || !contextLoaded) && !memories ? (
           <section className="memory-state" aria-live="polite">
@@ -489,35 +495,40 @@ function MemoriesPageContent({ createMode = false }: { createMode?: boolean }) {
             <p>Дурсамж харахын өмнө гэр бүлийн орчинд гишүүнээрээ хандах шаардлагатай.</p>
             <Link className="memories-secondary memories-link-button" href="/families">Гэр бүлүүд рүү очих</Link>
           </section>
-        ) : memories && memories.items.length === 0 ? (
+        ) : memories && !memories.items.length && Object.values(filters).some(Boolean) ? (
+          <section className="memory-state" role="status">
+            <h2>Хайлтад тохирох дурсамж алга.</h2>
+            <button type="reset" form="memory-filters" className="memories-secondary">Бүх дурсамжийг харах</button>
+          </section>
+        ) : memories && !memories.items.length ? (
           <section className="memory-state">
-            <p className="memories-eyebrow">ДУРСАМЖИЙН САН · ХООСОН</p>
-            <h2>{Object.values(filters).some(Boolean) ? 'Хайлтад тохирох дурсамж алга.' : 'Одоогоор дурсамж хадгалагдаагүй байна.'}</h2>
-            <p>Эхний дурсамжаа нэмээд гэр бүлийн тань өдөр тутмын мөчүүдийг энэ дурсамжийн санд үлдээгээрэй.</p>
+            <h2>Одоогоор дурсамж хадгалагдаагүй байна.</h2>
             <button type="button" className="memories-primary" onClick={() => setShowComposer(true)} aria-controls="memory-composer">Анхны дурсамж нэмэх</button>
           </section>
         ) : (
           <>
             <div className="memories-results-heading">
               <div>
-                <p className="memories-eyebrow">ОДООГИЙН ОРЧИН · {family?.name ?? 'Гэр бүл'}</p>
+                <p className="memories-eyebrow">{family?.name ?? 'Гэр бүл'}</p>
                 <h2>Хадгалсан мөчүүд</h2>
               </div>
               <div className="hush-seg" role="group" aria-label="Дурсамж харах горим">
-                <button type="button" className={memoryViewTab === 'album' ? 'is-on' : ''} onClick={() => setMemoryViewTab('album')}>
+                <button type="button" aria-pressed={memoryViewTab === 'album'} className={memoryViewTab === 'album' ? 'is-on' : ''} onClick={() => setMemoryViewTab('album')}>
                   Цомог ({memories?.items.length ?? 0})
                 </button>
-                <button type="button" className={memoryViewTab === 'timeline' ? 'is-on' : ''} onClick={() => setMemoryViewTab('timeline')}>
+                <button type="button" aria-pressed={memoryViewTab === 'timeline'} className={memoryViewTab === 'timeline' ? 'is-on' : ''} onClick={() => setMemoryViewTab('timeline')}>
                   Цаг хугацаа
                 </button>
-                <button type="button" className={memoryViewTab === 'untagged' ? 'is-on' : ''} onClick={() => setMemoryViewTab('untagged')}>
+                <button type="button" aria-pressed={memoryViewTab === 'untagged'} className={memoryViewTab === 'untagged' ? 'is-on' : ''} onClick={() => setMemoryViewTab('untagged')}>
                   Танигдаагүй ({memories?.items.filter((m) => (m.person_ids?.length ?? 0) === 0).length ?? 0})
                 </button>
               </div>
             </div>
             <MongolianOrnamentBand />
 
-            {memoryViewTab === 'untagged' && (
+            {memoryViewTab === 'untagged' && memories && memories.items.every((item) => item.person_ids?.length) ? (
+              <p role="status">Энэ хуудасны бүх дурсамжид хүн тэмдэглэсэн байна.</p>
+            ) : memoryViewTab === 'untagged' && (
               <div className="hush-path" style={{ marginBottom: 14 }}>
                 <strong>Ахмадуудын тусламжтай таних:</strong> Хүн тэмдэглэгдээгүй хуучин зургуудыг нээж, хэн болохыг нь холбоорой.
               </div>

@@ -1,0 +1,29 @@
+.lineage-quiz {
+  --muted: color-mix(in srgb, var(--ink) 78%, var(--card));
+  overflow-wrap: anywhere;
+}
+.lineage-quiz :is(input, select, textarea, button) {
+  max-width: 100%;
+  min-width: 0;
+  min-height: 44px;
+}
+.lineage-quiz input[type='checkbox'] { min-height: auto; }
+.lineage-quiz button:disabled { opacity: .55; cursor: default; }
+.lineage-quiz button:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
+.lineage-branch:hover { box-shadow: 0 0 0 2px var(--gold); }
+.lineage-summary {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 18px;
+  line-height: 1.55;
+  font-size: 14px;
+}
+.lineage-summary ol { padding-left: 22px; margin: 12px 0 0; }
+.lineage-summary li { padding: 4px 0 4px 6px; }
+.lineage-summary li::marker { color: var(--hd); font-weight: 700; }
+.lineage-summary p { margin: 10px 0 0; }
+@media (max-width: 540px) {
+  .lineage-quiz :is(input, select, textarea) { font-size: 16px; }
+  .lineage-quiz div, .lineage-quiz label { min-width: 0; }
+}

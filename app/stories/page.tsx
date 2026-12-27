@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import './collection.css';
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ApiError, api, StoryListPage } from '../../lib/api';
@@ -27,7 +28,7 @@ function StoriesPageContent() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const familyRequestRef = useRef(0);
+  const searchTimer = useRef<number | undefined>(undefined);
   const storyRequestRef = useRef(0);
   const storyAbortRef = useRef<AbortController | null>(null);
   const router = useRouter();
@@ -72,8 +73,8 @@ function StoriesPageContent() {
 
   useEffect(() => {
     if (!familyId) return;
-    const timer = window.setTimeout(() => void loadStories(familyId, 1), 120);
-    return () => window.clearTimeout(timer);
+    searchTimer.current = window.setTimeout(() => void loadStories(familyId, 1), 250);
+    return () => window.clearTimeout(searchTimer.current);
   }, [familyId, loadStories]);
 
   function chooseFamily(next: string) {
@@ -87,19 +88,22 @@ function StoriesPageContent() {
 
   useEffect(() => () => storyAbortRef.current?.abort(), []);
 
+  const hasFilters = Boolean(query.trim() || year);
   const page = stories?.page ?? 1;
   const family = currentFamily;
   const canCreate = family?.role === 'owner' || family?.role === 'editor';
 
   return (
-    <main className="stories-page">
+    <main className="stories-page family-collection">
       <section className="stories-shell">
+        <nav className="collection-back" aria-label="Замын мөр">
+          <Link href={family ? '/tree?family=' + encodeURIComponent(family.id) : '/tree'}>← Удмын мод</Link>
+        </nav>
         <header className="stories-heading">
           <div>
-            <Link href={family ? '/tree?family=' + encodeURIComponent(family.id) : '/tree'}>← Удмын мод руу буцах</Link>
-            <p className="eyebrow">ГУУЛИНГИЙНХАН · ГЭР БҮЛИЙН ТҮҮХ</p>
+            <p className="eyebrow">{family?.name ?? 'Гуулингийнхан'}</p>
             <h1>Манай түүх</h1>
-            <p className="stories-lede">Гэр бүлийн үйл явдал, дурсамжит өгүүлэмж, огноо, газар болон холбоотой хүмүүсийг гэр бүлийн түүхийн санд хадгална.</p>
+            <p className="stories-lede">Ахмадуудын хууч яриа, гэр бүлийн онцгой үйл явдлуудыг он дарааллаар нь уншаарай.</p>
           </div>
           <div className="stories-actions">
             {families.length > 1 && (
@@ -128,24 +132,34 @@ function StoriesPageContent() {
           </div>
         )}
 
-        <form className="stories-toolbar card" aria-label="Түүх хайх" onSubmit={(event) => { event.preventDefault(); void loadStories(familyId, 1); }}>
+        <form className="stories-toolbar card" aria-label="Түүх хайх" onSubmit={(event) => { event.preventDefault(); window.clearTimeout(searchTimer.current); void loadStories(familyId, 1); }}>
           <label htmlFor="story-search">
             Түүх хайх
             <input
-              id="story-search" value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') void loadStories(familyId, 1); }} placeholder="Гарчиг эсвэл агуулгаар хайх…" />
+              id="story-search" value={query} onChange={(event) => setQuery(event.target.value)} type="search" placeholder="Гарчиг эсвэл агуулгаар хайх…" />
           </label>
           <label>Он<input type="number" min={1} max={9998} value={year} onChange={(event) => setYear(event.target.value)} placeholder="1978" /></label>
-          <button type="submit" disabled={busy}>Хайх</button>
+          <div className="collection-search-actions">
+            <button type="submit" disabled={!familyId || busy}>Хайх</button>
+            {hasFilters && (
+              <button type="button" onClick={() => { setQuery(''); setYear(''); }}>Цэвэрлэх</button>
+            )}
+          </div>
         </form>
 
-        {loading && !stories ? (
+        {contextLoading || !contextLoaded || (familyId && loading && !stories) ? (
           <section className="stories-state card" aria-live="polite"><span className="people-spinner" aria-hidden="true" /><p>Гэр бүлийн түүхийг ачаалж байна…</p></section>
         ) : !families.length ? (
           <section className="stories-state card"><h2>Гэр бүл олдсонгүй.</h2><p>Танд одоогоор хандах боломжтой гэр бүл алга.</p><Link className="button" href="/families">Гэр бүлүүд</Link></section>
+        ) : stories && !stories.items.length && hasFilters ? (
+          <section className="stories-state card" role="status">
+            <h2>Хайлтад тохирох түүх олдсонгүй.</h2>
+            <button type="button" onClick={() => { setQuery(''); setYear(''); }}>Бүх түүхийг харах</button>
+          </section>
         ) : stories && stories.items.length === 0 ? (
           <section className="stories-state card">
             <h2>Одоогоор гэр бүлийн түүх нэмэгдээгүй байна.</h2>
-            <p>Анхны түүхээ хадгалж, гэр бүлийнхээ чухал үйл явдлыг үлдээгээрэй.</p>
+            {canCreate && <p>Ахмадынхаа ярианаас санаанд үлдсэн нэг үйл явдлаар эхлээрэй.</p>}
             {canCreate && <Link className="button primary" href={'/stories/new?family=' + encodeURIComponent(familyId)}>Анхны түүх нэмэх</Link>}
           </section>
         ) : (

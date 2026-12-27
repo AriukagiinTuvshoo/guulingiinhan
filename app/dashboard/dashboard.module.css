@@ -1,0 +1,145 @@
+.overview {
+  --serif: var(--font-noto-serif, Georgia), serif;
+  container-type: inline-size;
+  max-width: 1420px;
+  margin: auto;
+  padding: clamp(16px, 3vw, 44px);
+  color: var(--ui-text);
+  overflow-wrap: anywhere;
+}
+.overview a, .overview button, .notice button {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-height: 44px;
+  color: inherit;
+  font: inherit;
+  text-decoration: none;
+}
+.overview button, .notice button { cursor: pointer; background: none; border: 0; }
+.overview svg { flex-shrink: 0; }
+.overview :is(a, button):focus-visible { outline: 3px solid var(--ui-accent); outline-offset: 2px; }
+.overview .hero {
+  display: grid;
+  align-content: center;
+  justify-items: start;
+  gap: 12px;
+  min-height: 264px;
+  padding: clamp(26px, 5cqw, 64px);
+  background: linear-gradient(90deg, #09271ff7, #0a20189c 46%, transparent 88%),
+    url('/heritage-steppe.webp') center 48% / cover;
+  border-radius: 24px;
+  color: #fffaf0;
+}
+.hero p {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  color: #f8d998;
+  font: 700 12px/1.6 sans-serif;
+  text-transform: uppercase;
+  letter-spacing: .18em;
+}
+.hero p::before { content: ''; width: 32px; height: 1px; background: currentColor; }
+.hero h1 {
+  max-width: 81%;
+  margin: 0;
+  color: inherit;
+  font: 400 clamp(32px, 5cqw, 62px)/1.18 var(--serif);
+  letter-spacing: -.04em;
+  text-wrap: balance;
+  text-shadow: 0 1px 10px #09271f99;
+}
+.hero div { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 14px; }
+.hero a {
+  justify-content: center;
+  background: #0a261f88;
+  border: 1px solid #fff5de70;
+  padding: 0 20px;
+  border-radius: 30px;
+  font-size: 14px;
+  font-weight: 700;
+}
+.hero a:first-child { background: #f8d998; color: #123328; }
+.hero a:hover { background: #fff9eb; color: #123328; }
+.totals, .columns { display: grid; gap: 20px; }
+.totals { grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 20px 0; }
+.columns { grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); }
+.totals a, .panel {
+  min-width: 0;
+  padding: 18px clamp(16px, 2.4cqw, 30px);
+  border: 1px solid var(--ui-border);
+  border-radius: 20px;
+  background: var(--ui-surface);
+}
+.totals a { gap: 16px; color: var(--ui-text-secondary); font-size: 14px; }
+.totals svg:first-child, .portrait, .thumbnail {
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  background: var(--ui-surface-subtle);
+  color: var(--ui-text);
+}
+.totals svg:first-child { padding: 12px; }
+.totals a:nth-child(2) svg:first-child, .thumbnail { background: var(--ui-accent-soft); color: var(--ui-accent-text); }
+.totals strong { display: block; font: 700 26px/1.2 var(--serif); color: var(--ui-text); }
+.overview a > svg:last-child:not(:first-child) { margin-left: auto; }
+.bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.panel h2 { font: 700 19px/1.4 var(--serif); margin: 0; color: var(--ui-text); }
+.bar a, .empty a { font-size: 14px; font-weight: 600; color: var(--ui-accent-text); }
+.bar a:hover, .empty a:hover { text-decoration: underline; }
+.switcher { display: flex; background: var(--ui-surface-subtle); border-radius: 30px; }
+.switcher button { border-radius: 30px; padding: 0 16px; font-size: 14px; font-weight: 600; }
+.switcher button[aria-pressed=true] { background: var(--ui-primary); color: var(--ui-primary-contrast); }
+.panel .entry, .panel .person { gap: 14px; padding: 11px 0; }
+.panel .entry { padding: 20px 0; }
+.entry + .entry, .person + .person { border-top: 1px solid var(--ui-border); }
+.overview :is(.entry, .person):hover strong { text-decoration: underline; text-underline-offset: 3px; }
+.totals a:hover { border-color: var(--ui-accent); }
+.portrait, .thumbnail { display: grid; place-items: center; flex-shrink: 0; object-fit: cover; font: 700 18px var(--serif); }
+.thumbnail { width: 92px; height: 76px; border-radius: 12px; }
+.caption { display: grid; min-width: 0; gap: 4px; }
+.caption > * { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.caption > :empty { display: none; }
+.caption strong { font-size: 15px; }
+.entry strong { font: 700 17px/1.5 var(--serif); }
+.caption span, .caption small { font-size: 14px; color: var(--ui-text-secondary); }
+.caption small { font-size: 13px; }
+.empty { display: grid; place-items: center; padding: 42px 0; gap: 12px; text-align: center; }
+.empty svg { color: var(--ui-accent-text); }
+.notice { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 24px; color: var(--ui-text); }
+.notice button { text-decoration: underline; }
+@container (max-width: 790px) {
+  .columns { grid-template-columns: minmax(0,1fr); }
+  .totals { gap: 10px; }
+  .totals a { gap: 10px; }
+  .totals a > svg:last-child { display: none; }
+}
+@container (max-width: 530px) {
+  .overview .hero {
+    padding: 24px 16px;
+    min-height: 288px;
+    align-content: end;
+    background: linear-gradient(#071d1712, #071d17cd 36%, #071d17ed), url('/heritage-steppe.webp') 80% center / cover;
+  }
+  .hero h1 { max-width: 100%; font-size: clamp(27px, 8.5cqw, 36px); }
+  .hero div { gap: 6px; width: 100%; }
+  .hero a { flex: 1 0 auto; padding: 0 8px; font-size: 13px; gap: 4px; }
+  .totals { gap: 6px; margin: 12px 0; }
+  .totals a { flex-direction: column; text-align: center; padding: 14px 3px; font-size: 12px; gap: 6px; border-radius: 14px; }
+  .totals svg:first-child { width: 20px; height: 20px; padding: 0; background: none; border-radius: 0; }
+  .totals strong { font-size: 22px; }
+  .panel { padding: 14px; }
+  .switcher button { padding: 0 10px; }
+  .thumbnail { width: 56px; height: 62px; }
+  .panel .entry { gap: 10px; }
+  .entry strong { font-size: 15px; }
+}

@@ -15,7 +15,7 @@ class FakeGoogle:
         self.subject = subject
 
     def authorization_url(self, state, nonce):
-        return "https://accounts.google.com/authorize?" + f"state={state}&nonce={nonce}"
+        return "https://accounts.google.com/o/oauth2/v2/auth?" + f"state={state}&nonce={nonce}"
 
     def exchange(self, code):
         assert code == "test-code"
@@ -46,7 +46,8 @@ def google_enabled(monkeypatch):
 
 
 def callback(client, start_response):
-    query = parse_qs(urlparse(start_response.headers["location"]).query)
+    url = start_response.headers.get("location") or start_response.json()["authorization_url"]
+    query = parse_qs(urlparse(url).query)
     return client.get(
         f"/api/v1/auth/google/callback?code=test-code&state={query['state'][0]}",
         follow_redirects=False,
@@ -97,12 +98,22 @@ def test_google_link_requires_existing_session(client, monkeypatch, google_enabl
     assert response.status_code == 401
 
 
-def test_google_identity_can_be_linked_to_authenticated_account(client, database, monkeypatch, google_enabled):
+@pytest.mark.parametrize("accept", ["*/*", "application/json"])
+def test_google_identity_can_be_linked_to_authenticated_account(client, database, monkeypatch, google_enabled, accept):
     monkeypatch.setattr(auth, "_google_provider", lambda: FakeGoogle())
     registered = register_verified(client, "existing@example.com", "safe-password-123")
     assert registered.status_code == 201
-    start = client.post("/api/v1/auth/me/google/start", follow_redirects=False)
-    assert start.status_code == 303
+    url = "/api/v1/auth/me/google/start"
+    headers = {"Accept": accept, "Origin": "http://localhost:3000"}
+    rejected = client.request("POST", url, headers=headers, csrf=False, follow_redirects=False)
+    assert rejected.status_code == 403
+    assert rejected.json()["error_code"] == "CSRF_TOKEN_REQUIRED"
+    start = client.post(url, headers=headers, follow_redirects=False)
+    if accept == "application/json":
+        assert start.status_code == 200
+        assert urlparse(start.json()["authorization_url"]).netloc == "accounts.google.com"
+    else:
+        assert start.status_code == 303
     result = callback(client, start)
     assert "google=success" in result.headers["location"]
     identities = client.get("/api/v1/auth/me/identities").json()

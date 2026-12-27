@@ -168,9 +168,9 @@ def _start(db: Session, request: Request, phone: str, purpose: str,
         db.commit()
         raise
     return PhoneSessionOutput(challenge_id=challenge.id, challenge_token=token,
-        sms_uri=f"sms:144773?body={code}", sms_text=code,
+        sms_uri=f"sms:{session.shortcode}?body={session.text}", sms_text=session.text,
         display_instruction=session.displayInstruction,
-        expires_in=max(0, int((challenge.expires_at - now).total_seconds())))
+        expires_in=max(0, int((challenge.expires_at - datetime.now(UTC)).total_seconds())))
 
 
 @router.post("/me/phone/verification/request", response_model=PhoneSessionOutput, status_code=202)
@@ -210,12 +210,11 @@ def _check(db: Session, body: VerificationInput, purpose: str, user_id: UUID | N
         if checked > now - timedelta(seconds=3):
             raise HTTPException(429, "3 секунд хүлээгээд дахин шалгана уу.")
     result = provider.status(row.provider_session_id)
+    # The session may have been verified or expired while the request was in flight.
+    now = datetime.now(UTC)
     row.provider_checked_at = now
-    if str(result.sessionId) != row.provider_session_id or result.expiresAt <= now:
-        row.status = "expired"
-        db.commit()
-        return row, "expired"
-    if result.sessionStatus == "EXPIRED":
+    if (str(result.sessionId) != row.provider_session_id or min(expires, result.expiresAt) <= now
+        or result.sessionStatus == "EXPIRED"):
         row.status = "expired"
         db.commit()
         return row, "expired"

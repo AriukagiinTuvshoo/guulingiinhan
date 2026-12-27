@@ -6,6 +6,7 @@ function verify(env) {
   const clean = { ...process.env };
   delete clean.NEXT_PUBLIC_API_BASE_URL;
   delete clean.VERCEL;
+  delete clean.NEXT_PUBLIC_SITE_URL;
   return spawnSync(process.execPath, ['scripts/verify-production-env.mjs'], {
     env: { ...clean, ...env }, encoding: 'utf8',
   });
@@ -33,4 +34,12 @@ test('relative API base is rejected in production builds', () => {
 
 test('invalid API base is rejected', () => {
   assert.equal(verify({ NEXT_PUBLIC_API_BASE_URL: 'javascript:bad' }).status, 1);
+});
+
+test('custom site domain must be a bare HTTPS origin', () => {
+  const env = { NEXT_PUBLIC_API_BASE_URL: 'https://api.example.test/api/v1' };
+  assert.equal(verify({ ...env, NEXT_PUBLIC_SITE_URL: 'https://family.example.test/' }).status, 0);
+  for (const site of ['http://family.example.test', 'https://family.example.test/api/v1', 'invalid']) {
+    assert.equal(verify({ ...env, NEXT_PUBLIC_SITE_URL: site }).status, 1);
+  }
 });

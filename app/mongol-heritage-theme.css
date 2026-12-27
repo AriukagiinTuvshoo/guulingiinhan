@@ -3534,12 +3534,31 @@ html[data-th] .golden-tree-viewport:not(.is-fullscreen) {
   min-width: 44px !important;
 }
 
+html[data-th="mn"] .app-shell__sidebar {
+  --sb: #10372f;
+  --sbt: #f6f2e8;
+  --pr: #216751;
+}
+.app-shell__sidebar-inner {
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+@media (min-width: 961px) {
+  .app-shell .app-shell__sidebar-inner {
+    min-height: 0;
+    max-height: calc(100dvh - 76px);
+  }
+}
 .app-shell__sidebar-footer {
-  position: sticky;
-  bottom: 0;
-  background: inherit;
+  display: grid;
   padding-top: 10px;
-  z-index: 2;
+}
+.app-shell__sidebar-footer a {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  margin: 0;
 }
 
 .memories-page select,

@@ -93,9 +93,9 @@ export default function PhoneVerification({ purpose, currentPhone = '', onVerifi
     {notice && <p role="status">{notice}</p>}
     {enabled === null ? <p role="status">Үйлчилгээний боломжийг шалгаж байна…</p>
       : !enabled ? <p role="status">Утас баталгаажуулах үйлчилгээ одоогоор боломжгүй байна.</p>
-      : !challenge ? <form className="settings-inline-form auth-form" onSubmit={start} aria-describedby={error ? `${prefix}-error` : undefined}>
+      : !challenge ? <form method="post" className="settings-inline-form auth-form" onSubmit={start} aria-describedby={error ? `${prefix}-error` : undefined}>
         <label htmlFor={`${prefix}-number`}>{currentPhone ? 'Баталгаажуулах эсвэл шинэ утасны дугаар' : 'Утасны дугаар'}</label>
-        <input id={`${prefix}-number`} name="phone" type="tel" autoComplete="tel" defaultValue={currentPhone} maxLength={20} placeholder="99112233" required disabled={busy} />
+        <input id={`${prefix}-number`} name="phone" type="tel" autoComplete="tel" defaultValue={currentPhone} maxLength={20} placeholder="+976 9911 2233" inputMode="tel" required disabled={busy} />
         {purpose === 'account' && <><label htmlFor={`${prefix}-password`}>Одоогийн нууц үг</label>
           <input id={`${prefix}-password`} name="current_password" type="password" autoComplete="current-password" required maxLength={128} disabled={busy} /></>}
         <p className="settings-help">Өөрийн дугаараас 144773 руу SMS илгээж баталгаажуулна. Нэг SMS-ийн операторын төлбөр 150₮.</p>
@@ -103,10 +103,10 @@ export default function PhoneVerification({ purpose, currentPhone = '', onVerifi
       </form> : <div>
         {remaining > 0 ? <>
           <p>{challenge.display_instruction}</p>
-          <p>144773 → <strong>{challenge.sms_text}</strong></p>
+          <p>144773 дугаарт илгээх код — <strong>{challenge.sms_text}</strong></p>
           <a className="settings-button settings-button--dark auth-primary" href={`sms:144773?body=${encodeURIComponent(challenge.sms_text)}`}>SMS апп нээх</a>
           <p role="timer" aria-live="off">Хүчинтэй хугацаа: {Math.floor(remaining / 60)}:{String(remaining % 60).padStart(2, '0')}</p>
-          <form className="settings-inline-form auth-form" onSubmit={confirm} aria-describedby={error ? `${prefix}-error` : undefined}>
+          <form method="post" className="settings-inline-form auth-form" onSubmit={confirm} aria-describedby={error ? `${prefix}-error` : undefined}>
             {purpose === 'recovery' && <><label htmlFor={`${prefix}-new-password`}>Шинэ нууц үг</label>
               <input id={`${prefix}-new-password`} name="password" type="password" autoComplete="new-password" minLength={8} maxLength={128} required disabled={busy} />
               <label htmlFor={`${prefix}-confirm`}>Нууц үгээ давтах</label>

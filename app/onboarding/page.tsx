@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import './quiz.css';
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { CheckCircle2, ChevronRight, Clock, LogOut, Plus, Search, ShieldCheck, Sparkles, Trash2, Users } from 'lucide-react';
@@ -99,14 +100,17 @@ export default function OnboardingPage() {
   const [birthPlace, setBirthPlace] = useState('');
   const [relatives, setRelatives] = useState<RelativeDraft[]>([]);
   const [note, setNote] = useState('');
-  const draftHydrated = useRef(false);
+  const draftKey = user && options?.clan_family_id && !inviteFamilyId
+    ? [ONBOARDING_DRAFT_KEY, user.id, options.clan_family_id].join(':')
+    : '';
+  const [hydratedKey, setHydratedKey] = useState('');
 
   // Restore saved 4-step quiz draft from sessionStorage on mount
   useEffect(() => {
-    if (draftHydrated.current || typeof window === 'undefined') return;
-    draftHydrated.current = true;
+    if (!draftKey || draftKey === hydratedKey || !options || status?.approved || status?.pending_request) return;
+    setHydratedKey(draftKey);
     try {
-      const raw = window.sessionStorage.getItem(ONBOARDING_DRAFT_KEY);
+      const raw = window.sessionStorage.getItem(draftKey);
       if (!raw) return;
       const d = JSON.parse(raw) as Partial<{
         step: 1 | 2 | 3 | 4;
@@ -122,6 +126,9 @@ export default function OnboardingPage() {
         relatives: RelativeDraft[];
         note: string;
       }>;
+      if (!options.branches.some(b => b.id === d.branchId)) return;
+      if (!options.nodes.some(node => node.id === d.anchorId && node.branch_root_id === d.branchId
+        && node.generation < (d.claimedGen ?? 0))) return;
       if (d.branchId) setBranchId(d.branchId);
       if (Array.isArray(d.selectedPath)) setSelectedPath(d.selectedPath);
       if (typeof d.claimedGen === 'number' && d.claimedGen >= 2 && d.claimedGen <= 12) setClaimedGen(d.claimedGen);
@@ -140,15 +147,15 @@ export default function OnboardingPage() {
     } catch {
       // ignore corrupted draft
     }
-  }, []);
+  }, [draftKey, hydratedKey, options, status]);
 
   // Auto-save 4-step quiz draft to sessionStorage whenever user edits fields
   useEffect(() => {
-    if (!draftHydrated.current || typeof window === 'undefined') return;
+    if (!draftKey || hydratedKey !== draftKey) return;
     if (status?.approved || status?.pending_request) return;
     try {
       window.sessionStorage.setItem(
-        ONBOARDING_DRAFT_KEY,
+        draftKey,
         JSON.stringify({
           step,
           branchId,
@@ -168,6 +175,8 @@ export default function OnboardingPage() {
       // ignore quota/private-mode errors
     }
   }, [
+    draftKey,
+    hydratedKey,
     step,
     branchId,
     selectedPath,
@@ -253,6 +262,21 @@ export default function OnboardingPage() {
   const selectedBranch = options?.branches.find((b) => b.id === branchId);
   const selectedAnchor = branchNodes.find((n) => n.id === anchorId);
   const nodeById = useMemo(() => new Map(branchNodes.map((n) => [n.id, n])), [branchNodes]);
+  const missing = selectedAnchor ? claimedGen - selectedAnchor.generation - 1 : 0;
+  const parents = relatives.filter(relative => relative.relation === 'parent');
+
+  function selectSearchResult(node: AncestorNode) {
+    const path: string[] = [];
+    let current: AncestorNode | undefined = node;
+    while (current) {
+      path.unshift(current.id);
+      const previousGeneration: number = current.generation - 1;
+      current = current.parent_ids.map(id => nodeById.get(id)).find(parent => parent?.generation === previousGeneration);
+    }
+    setSelectedPath(path);
+    setAnchorId(node.id);
+  }
+
   const filteredFlatNodes = useMemo(() => {
     const q = nodeSearch.trim().toLowerCase();
     if (!q) return branchNodes;
@@ -270,49 +294,46 @@ export default function OnboardingPage() {
 
   function selectGenerationForQuiz(nextGen: number) {
     setClaimedGen(nextGen);
-    const maxPathLen = Math.max(1, nextGen - 2);
-    setSelectedPath((prev) => {
-      const base = prev.length > 0 ? prev : branchId ? [branchId] : [];
-      const trimmed = base.slice(0, maxPathLen);
-      setAnchorId(trimmed[trimmed.length - 1] || branchId);
-      return trimmed;
-    });
+    const path = selectedPath.slice(0, nextGen - 2);
+    setSelectedPath(path);
+    setAnchorId(path.at(-1) || branchId);
+    setError('');
     setStep(3);
   }
 
-  function ensureParentDraftIfMissing() {
-    setRelatives((prev) => {
-      if (prev.some((r) => r.relation === 'parent')) return prev;
-      return [
-        {
-          key: crypto.randomUUID(),
-          relation: 'parent',
-          last_name: '',
-          first_name: '',
-          gender: 'unknown',
-          birth_date: '',
-          is_alive: true,
-          email: '',
-        },
-        ...prev,
-      ];
-    });
+  function newRelative(relation: RelativeDraft['relation']): RelativeDraft {
+    return {
+      key: crypto.randomUUID(),
+      relation,
+      last_name: '',
+      first_name: '',
+      gender: 'unknown',
+      birth_date: '',
+      is_alive: true,
+      email: '',
+    };
   }
 
-  function addRelative(defaultRelation: RelativeDraft['relation'] = 'parent') {
-    setRelatives((prev) => [
-      ...prev,
-      {
-        key: crypto.randomUUID(),
-        relation: defaultRelation,
-        last_name: '',
-        first_name: '',
-        gender: 'unknown',
-        birth_date: '',
-        is_alive: true,
-        email: '',
-      },
-    ]);
+  function addRelative(relation: RelativeDraft['relation']) {
+    setError('');
+    setRelatives([...relatives, newRelative(relation)]);
+  }
+
+  function reviewLineage() {
+    if (!selectedAnchor) {
+      setError('Бүртгэлтэй өвөг эсвэл эцэг эхээ сонгоно уу.');
+      return;
+    }
+    if (!firstName.trim()) {
+      setError('Өөрийн нэрээ оруулна уу.');
+      return;
+    }
+    const required = Math.max(0, missing - parents.length);
+    if (required) {
+      setRelatives([...relatives, ...Array.from({ length: required }, () => newRelative('parent'))]);
+    }
+    setError('');
+    setStep(4);
   }
 
   function updateRelative(key: string, patch: Partial<RelativeDraft>) {
@@ -324,7 +345,7 @@ export default function OnboardingPage() {
   }
 
   async function handleLogout() {
-    try { window.sessionStorage.removeItem(ONBOARDING_DRAFT_KEY); } catch { /* ignore */ }
+    try { window.sessionStorage.removeItem(draftKey); } catch { /* ignore */ }
     try {
       await api<void>('/auth/logout', { method: 'POST' });
     } catch {
@@ -336,12 +357,16 @@ export default function OnboardingPage() {
   async function submitGuided(e: FormEvent) {
     e.preventDefault();
     if (busy) return;
-    if (!branchId) {
+    if (step !== 4) {
+      if (step === 3) reviewLineage();
+      return;
+    }
+    if (!selectedBranch) {
       setError('Эхлээд аль салбарын удам болохоо сонгоно уу.');
       setStep(1);
       return;
     }
-    if (!anchorId) {
+    if (!selectedAnchor) {
       setError('Хамгийн ойрын бүртгэлтэй өвөг эсвэл эцэг эхээ сонгоно уу.');
       setStep(3);
       return;
@@ -349,6 +374,10 @@ export default function OnboardingPage() {
     if (!firstName.trim()) {
       setError('Өөрийн нэрээ оруулна уу.');
       setStep(3);
+      return;
+    }
+    if (parents.length < missing || parents.length > missing + 1 || relatives.length > 15) {
+      setError('Холбогдох үе болон нэмсэн хүмүүсийн тоог шалгана уу.');
       return;
     }
     for (const rel of relatives) {
@@ -384,7 +413,7 @@ export default function OnboardingPage() {
           note: note.trim() || null,
         }),
       });
-      try { window.sessionStorage.removeItem(ONBOARDING_DRAFT_KEY); } catch { /* ignore */ }
+      try { window.sessionStorage.removeItem(draftKey); } catch { /* ignore */ }
       setDraftRestored(false);
       await loadAll();
     } catch (cause) {
@@ -542,10 +571,18 @@ export default function OnboardingPage() {
             <button
               type="button"
               onClick={() => {
-                try { window.sessionStorage.removeItem(ONBOARDING_DRAFT_KEY); } catch { /* ignore */ }
+                try { window.sessionStorage.removeItem(draftKey); } catch { /* ignore */ }
                 setDraftRestored(false);
                 setStep(1);
                 setBranchId('');
+                const parsed = splitName(user?.display_name || '');
+                setFirstName(parsed.first_name);
+                setLastName(parsed.last_name);
+                setGender('unknown');
+                setBirthDate('');
+                setBirthPlace('');
+                setClaimedGen(5);
+                setError('');
                 setSelectedPath([]);
                 setAnchorId('');
                 setRelatives([]);
@@ -729,10 +766,18 @@ export default function OnboardingPage() {
             <button
               type="button"
               onClick={() => {
-                try { window.sessionStorage.removeItem(ONBOARDING_DRAFT_KEY); } catch { /* ignore */ }
+                try { window.sessionStorage.removeItem(draftKey); } catch { /* ignore */ }
                 setDraftRestored(false);
                 setStep(1);
                 setBranchId('');
+                const parsed = splitName(user?.display_name || '');
+                setFirstName(parsed.first_name);
+                setLastName(parsed.last_name);
+                setGender('unknown');
+                setBirthDate('');
+                setBirthPlace('');
+                setClaimedGen(5);
+                setError('');
                 setSelectedPath([]);
                 setAnchorId('');
                 setRelatives([]);
@@ -773,9 +818,12 @@ export default function OnboardingPage() {
             return (
               <button
                 key={s.n}
+                disabled={s.n > step || busy}
+                aria-current={active ? 'step' : undefined}
                 type="button"
                 onClick={() => {
-                  if (s.n === 1 || (s.n >= 2 && branchId)) setStep(s.n);
+                  setError('');
+                  setStep(s.n);
                 }}
                 style={{
                   padding: '10px 8px',
@@ -796,7 +844,7 @@ export default function OnboardingPage() {
           })}
         </div>
 
-        <form onSubmit={submitGuided} style={{ background: 'var(--card)', border: '1px solid var(--border)', borderRadius: 20, padding: '24px 20px', boxShadow: '0 8px 30px rgba(0,0,0,0.06)' }}>
+        <form className="lineage-quiz" onSubmit={submitGuided} style={{ background: 'var(--card)', border: '1px solid var(--border)', borderRadius: 20, padding: '24px 20px', boxShadow: '0 8px 30px rgba(0,0,0,0.06)' }}>
           {/* STEP 1: Choose Branch */}
           {step === 1 && (
             <div>
@@ -804,7 +852,7 @@ export default function OnboardingPage() {
                 1. Та {options?.root_label || 'Ядамсүрэн ⚭ Гүнд'}-ийн аль хүүхдийн удам бэ?
               </h2>
               <p style={{ fontSize: 13, color: 'var(--muted)', marginBottom: 16 }}>
-                Гуулингийнхны 4 үндсэн салбараас өөрийн харьяалагдах салбарыг сонгоно уу.
+                {options?.root_label} — өөрийн удам залгасан салбарыг сонгоно уу.
               </p>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12 }}>
                 {(options?.branches || []).map((b) => {
@@ -812,6 +860,8 @@ export default function OnboardingPage() {
                   return (
                     <button
                       key={b.id}
+                      className="lineage-branch"
+                      aria-pressed={selected}
                       type="button"
                       onClick={() => selectBranchForQuiz(b.id)}
                       style={{
@@ -826,7 +876,7 @@ export default function OnboardingPage() {
                     >
                       <div style={{ fontSize: 11, color: 'var(--gold)', fontWeight: 700, marginBottom: 4 }}>2-Р ҮЕ · САЛБАР</div>
                       <div style={{ fontFamily: 'var(--font-serif)', fontSize: 18, fontWeight: 700 }}>{b.name}</div>
-                      <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 4 }}>Энэ салбараас салаалсан →</div>
+                      <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 4 }}>Салбар сонгох →</div>
                     </button>
                   );
                 })}
@@ -1001,7 +1051,6 @@ export default function OnboardingPage() {
                               onClick={() => {
                                 setSelectedPath(activePath.slice(0, parentIdx + 1));
                                 setAnchorId(parentId);
-                                ensureParentDraftIfMissing();
                               }}
                               style={{
                                 padding: '9px 12px',
@@ -1015,7 +1064,7 @@ export default function OnboardingPage() {
                                 textAlign: 'left',
                               }}
                             >
-                              Миний {level}-р үеийн аав/ээж энд алга — <strong>{parentNode?.name}</strong> дээр холбоод 4-р алхамд аав/ээжээ нэмэх
+                              {level}-р үеийн хүн алга. <strong>{parentNode?.name}</strong>-ээс хойших {claimedGen - level} үеийг дараагийн алхамд нэмнэ.
                             </button>
                           </div>
                         );
@@ -1032,13 +1081,14 @@ export default function OnboardingPage() {
                       className="input"
                     />
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(175px, 1fr))', gap: 8 }}>
+                      {!filteredFlatNodes.length && <p role="status">Энэ салбарт тохирох нэр олдсонгүй.</p>}
                       {filteredFlatNodes.map((n) => {
                         const selected = anchorId === n.id;
                         return (
                           <button
                             key={n.id}
                             type="button"
-                            onClick={() => setAnchorId(n.id)}
+                            onClick={() => selectSearchResult(n)}
                             style={{
                               padding: '10px 12px',
                               borderRadius: 12,
@@ -1062,7 +1112,7 @@ export default function OnboardingPage() {
                   <div style={{ marginTop: 10, padding: '10px 12px', borderRadius: 10, background: 'rgba(201,150,43,0.10)', border: '1px solid rgba(201,150,43,0.3)', fontSize: 12.5 }}>
                     Сонгосон тулгуур: <strong>{selectedAnchor.name} ({selectedAnchor.generation}-р үе)</strong>
                     {selectedAnchor.generation < claimedGen - 1 && (
-                      <span> — 4-р алхамд дунд үеийн ({selectedAnchor.generation + 1}–{claimedGen - 1}-р үе) аав/ээжээ нэмбэл автоматаар дунд нь холбогдоно.</span>
+                      <span> · Таныг холбоход {missing} үе дутуу байна. Дараагийн алхамд нэрсийг оруулна уу.</span>
                     )}
                   </div>
                 )}
@@ -1107,15 +1157,7 @@ export default function OnboardingPage() {
                 <button
                   type="button"
                   className="btn btn-primary"
-                  onClick={() => {
-                    if (!anchorId) { setError('Хамгийн ойрын бүртгэлтэй өвөг/эцэг эхээ сонгоно уу.'); return; }
-                    if (!firstName.trim()) { setError('Өөрийн нэрээ оруулна уу.'); return; }
-                    if (selectedAnchor && selectedAnchor.generation < claimedGen - 1) {
-                      ensureParentDraftIfMissing();
-                    }
-                    setError('');
-                    setStep(4);
-                  }}
+                  onClick={reviewLineage}
                 >
                   Дараах: Ойрын төрөл нэмэх →
                 </button>
@@ -1128,15 +1170,16 @@ export default function OnboardingPage() {
             <div style={{ display: 'grid', gap: 16 }}>
               <div>
                 <h2 style={{ fontFamily: 'var(--font-serif)', fontSize: 20, marginBottom: 6 }}>
-                  4. Дунд үеийн эцэг эх, ойрын төрлүүдээ нэмэх (Заавал биш)
+                  4. {missing ? 'Дутуу үеийн хүмүүсийг нөхөх' : 'Ойрын төрөл нэмэх (заавал биш)'}
                 </h2>
                 <p style={{ fontSize: 15, color: 'var(--ink)', lineHeight: 1.55, margin: 0 }}>
-                  Нэмсэн хүмүүс тань админ баталсны дараа удмын модонд холбогдоно.
+                  {missing > 0 && <>{selectedAnchor?.name}-ээс эхэлж, өөрийн эцэг эсвэл эх хүртэл дарааллаар нь {missing} хүний нэрийг оруулна уу. </>}
+                  Админ баталсны дараа холболт үүснэ.
                 </p>
               </div>
 
               <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-                <button type="button" className="btn btn-secondary" onClick={() => addRelative('parent')} style={{ minHeight: 44, padding: '10px 16px', fontSize: 14, fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <button type="button" className="btn btn-secondary" disabled={parents.length >= missing + 1} onClick={() => addRelative('parent')} style={{ minHeight: 44, padding: '10px 16px', fontSize: 14, fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                   <Plus size={16} /> Эцэг / Эх нэмэх
                 </button>
                 <button type="button" className="btn btn-secondary" onClick={() => addRelative('spouse')} style={{ minHeight: 44, padding: '10px 16px', fontSize: 14, fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
@@ -1157,7 +1200,11 @@ export default function OnboardingPage() {
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                         <strong style={{ fontSize: 13, color: 'var(--gold)' }}>
                           <Users size={14} style={{ display: 'inline', verticalAlign: '-2px', marginRight: 5 }} />
-                          #{idx + 1} · {RELATION_LABELS[rel.relation]}
+                          {rel.relation === 'parent'
+                            ? parents.indexOf(rel) < missing
+                              ? (claimedGen - missing + parents.indexOf(rel)) + '-р үе · ' + (parents.indexOf(rel) === missing - 1 ? 'Таны эцэг эсвэл эх' : 'Өвөг')
+                              : (claimedGen - 1) + '-р үе · Нөгөө эцэг эсвэл эх'
+                            : '#' + (idx + 1) + ' · ' + RELATION_LABELS[rel.relation]}
                         </strong>
                         <button type="button" onClick={() => removeRelative(rel.key)} style={{ background: 'transparent', border: 'none', color: '#e11d48', cursor: 'pointer', fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                           <Trash2 size={14} /> Хасах
@@ -1167,7 +1214,7 @@ export default function OnboardingPage() {
                         <label style={{ display: 'grid', gap: 4, fontSize: 12 }}>
                           Хамаарал
                           <select value={rel.relation} onChange={(e) => updateRelative(rel.key, { relation: e.target.value as RelativeDraft['relation'] })} className="input">
-                            <option value="parent">Эцэг / Эх (дунд үе)</option>
+                            <option value="parent" disabled={rel.relation !== 'parent' && parents.length >= missing + 1}>Өвөг, эцэг эсвэл эх</option>
                             <option value="spouse">Хань</option>
                             <option value="child">Хүүхэд</option>
                             <option value="sibling">Ах, эгч, дүү</option>
@@ -1214,15 +1261,21 @@ export default function OnboardingPage() {
                 <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} placeholder="Жишээ: Би Баавай өвөөгийн 5-р үеийн зээ хүү байна..." className="input" />
               </label>
 
-              {/* Visual Chain Preview */}
-              <div style={{ padding: '12px 14px', borderRadius: 12, background: 'rgba(201,150,43,0.10)', border: '1px solid rgba(201,150,43,0.35)', fontSize: 13 }}>
-                <strong style={{ color: 'var(--gold)' }}>Холбогдох хэлхээ:</strong>{' '}
-                {options?.root_label || 'Ядамсүрэн ⚭ Гүнд'} → {selectedBranch?.name}
-                {selectedAnchor && selectedAnchor.id !== selectedBranch?.id ? ` → … → ${selectedAnchor.name}` : ''}
-                {relatives.filter((r) => r.relation === 'parent').map((p) => ` → ${p.first_name || 'Эцэг/Эх'}`).join('')}
-                {' → '}
-                <strong>{firstName || 'Та'} ({claimedGen}-р үе)</strong>
-              </div>
+              <section className="lineage-summary" aria-label="Холбогдох хэлхээ">
+                <strong>Холбогдох хэлхээ</strong>
+                <ol>
+                  <li>{options?.root_label}</li>
+                  {selectedPath.map(id => <li key={id}>{nodeById.get(id)?.name}</li>)}
+                  {parents.slice(0, missing).map((person, index) => (
+                    <li key={person.key}>{person.first_name || (claimedGen - missing + index) + '-р үеийн нэр оруулна уу'}</li>
+                  ))}
+                  <li><strong>{firstName || 'Та'} ({claimedGen}-р үе)</strong></li>
+                </ol>
+                {parents[missing] && <p>Нөгөө эцэг эсвэл эх · {parents[missing].first_name || 'Нэр оруулна уу'}</p>}
+                {parents.length < missing && <p role="alert">Дутуу үеийн {missing - parents.length} хүнийг нэмж оруулна уу.</p>}
+                {parents.length > missing + 1 && <p role="alert">Сонгосон үе өөрчлөгдсөн тул илүү эцэг эхийн мөрийг хасна уу.</p>}
+                {relatives.length > 15 && <p role="alert">Нэг хүсэлтэд 15 хүртэлх хүн нэмнэ үү.</p>}
+              </section>
 
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
                 <button type="button" className="btn btn-secondary" onClick={() => setStep(3)} style={{ minHeight: 44, padding: '10px 18px', fontSize: 14 }}>
@@ -1231,7 +1284,7 @@ export default function OnboardingPage() {
                 <button
                   type="submit"
                   className="ui-btn ui-btn--primary"
-                  disabled={busy}
+                  disabled={busy || parents.length < missing || parents.length > missing + 1 || relatives.length > 15}
                   style={{
                     minHeight: 46,
                     padding: '10px 22px',

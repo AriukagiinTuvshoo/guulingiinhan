@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import '../stories/collection.css';
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
@@ -44,9 +45,8 @@ function ArchivesPageContent() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const familyRequestRef = useRef(0);
+  const searchTimer = useRef<number | undefined>(undefined);
   const archiveRequestRef = useRef(0);
-  const familyAbortRef = useRef<AbortController | null>(null);
   const archiveAbortRef = useRef<AbortController | null>(null);
 
   const loadArchives = useCallback(async (
@@ -111,7 +111,8 @@ function ArchivesPageContent() {
       setLoading(false);
       return;
     }
-    void loadArchives(familyId, 1);
+    searchTimer.current = window.setTimeout(() => void loadArchives(familyId, 1), 250);
+    return () => window.clearTimeout(searchTimer.current);
   }, [contextLoading, contextLoaded, user, familyId, loadArchives, router]);
 
   function chooseFamily(next: string) {
@@ -126,14 +127,15 @@ function ArchivesPageContent() {
   function search(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!familyId) return;
+    window.clearTimeout(searchTimer.current);
     void loadArchives(familyId, 1, query, documentDate);
   }
 
   function resetFilters() {
     setQuery('');
     setDocumentDate('');
-    setYear(''); setMediaType('all');
-    if (familyId) void loadArchives(familyId, 1, '', '', '', 'all');
+    setYear('');
+    setMediaType('all');
   }
 
   const page = archives?.page ?? 1;
@@ -142,18 +144,17 @@ function ArchivesPageContent() {
   const canCreate = family?.role === 'owner' || family?.role === 'editor';
 
   return (
-    <main className="archive-page">
+    <main className="archive-page family-collection">
       <section className="archive-shell">
         <nav className="archive-breadcrumb" aria-label="Замын мөр">
           <Link href={family ? `/tree?family=${encodeURIComponent(family.id)}` : '/tree'}>← Удмын мод</Link>
-          <span>Архив</span>
         </nav>
 
         <header className="archive-hero">
           <div>
-            <p className="archive-eyebrow">ГУУЛИНГИЙНХАН · ГЭР БҮЛИЙН АРХИВ</p>
+            <p className="archive-eyebrow">{family?.name ?? 'Гуулингийнхан'}</p>
             <h1>Гэр бүлийн архив</h1>
-            <p>Гэр бүлийн түүхийг баталгаажуулах баримт, эх сурвалж, албан ёсны тэмдэглэлүүдийг нэгэн тайван архивт төвлөрүүлнэ.</p>
+            <p>Гэрчилгээ, захидал, тэмдэглэлээ он сар, төрлөөр нь шүүж олоорой.</p>
           </div>
           <div className="archive-hero-actions">
             {families.length > 1 && (
@@ -179,33 +180,33 @@ function ArchivesPageContent() {
         <section className="archive-kpi-strip" aria-label="Архивын хураангуй">
           <div className="archive-kpi-card">
             <strong>{archives?.total ?? 0}</strong>
-            <span>Нийт баримт</span>
+            <span>Олдсон баримт</span>
           </div>
           <div className="archive-kpi-card">
             <strong>{archives?.items.filter((a) => (a.related_people_count ?? 0) > 0).length ?? 0}</strong>
-            <span>Хүн холбогдсон</span>
+            <span>Энэ хуудсанд · Хүнтэй холбосон</span>
           </div>
           <div className="archive-kpi-card">
             <strong>{archives?.items.filter((a) => (a.related_people_count ?? 0) === 0).length ?? 0}</strong>
-            <span>Хүн заагаагүй</span>
+            <span>Энэ хуудсанд · Хүн заагаагүй</span>
           </div>
           <div className="archive-kpi-card">
             <strong>{archives?.items.filter((a) => Boolean(a.document_date)).length ?? 0}</strong>
-            <span>Огноо баталгаажсан</span>
+            <span>Энэ хуудсанд · Огноотой</span>
           </div>
         </section>
 
         <section className="archive-provenance-banner" aria-label="Эх сурвалжийн ангилал ба экспорт">
-          <div>
-            <span className="oral-history-tag">ЭХ СУРВАЛЖИЙН СТАНДАРТ</span>
+          <details>
+            <summary>Эх сурвалжийн ангилал</summary>
             <p>
               <b>Анхдагч</b> — эх хувь, тухайн үеийн гэрчилгээ · <b>Хоёрдогч</b> — хуулбар, тэмдэглэл · <b>Аман</b> — ахмад настны ярилцлага.
             </p>
-          </div>
+          </details>
           {familyId && (
             <div className="archive-export-links">
               <Link href={`/tree?family=${encodeURIComponent(familyId)}`} className="hush-chip-btn">
-                📕 Ургийн ном (PDF) &amp; Тооно плакат →
+                Ургийн ном, тооно плакат →
               </Link>
             </div>
           )}
@@ -228,7 +229,8 @@ function ArchivesPageContent() {
             <input
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="Жишээ нь: гэрчилгээ, захидал, 1978…"
+              type="search"
+              placeholder="Гэрчилгээ, захидал…"
             />
           </label>
           <label>
@@ -240,7 +242,7 @@ function ArchivesPageContent() {
             />
           </label>
           <label><span>Он</span><input type="number" min={1} max={9998} value={year} onChange={(event) => setYear(event.target.value)} placeholder="1978" /></label>
-          <label><span>Төрөл</span><select value={mediaType} onChange={(event) => setMediaType(event.target.value)}><option value="all">Бүгд</option><option value="image">📷 Зурагтай</option><option value="text">📝 Бичвэр</option></select></label>
+          <label><span>Төрөл</span><select value={mediaType} onChange={(event) => setMediaType(event.target.value)}><option value="all">Бүгд</option><option value="image">Зурагтай</option><option value="text">Бичвэр</option></select></label>
           <div className="archive-filter-actions">
             <button type="submit" className="archive-primary" disabled={!familyId || busy}>Хайх</button>
             {(query || documentDate || year || mediaType !== 'all') && (
@@ -278,7 +280,7 @@ function ArchivesPageContent() {
           <>
             <div className="archive-results-heading">
               <div>
-                <p className="archive-eyebrow">ОДООГИЙН ОРЧИН · {family?.name ?? 'Гэр бүл'}</p>
+                <p className="archive-eyebrow">{family?.name ?? 'Гэр бүл'}</p>
                 <h2>Баримт, эх сурвалж</h2>
               </div>
               <span>{archives?.total ?? 0} материал{busy ? ' · шинэчилж байна…' : ''}</span>
@@ -288,7 +290,7 @@ function ArchivesPageContent() {
               {archives?.items.map((archive) => (
                 <article className="archive-card" key={archive.id}>
                   <div className="archive-paper">
-                    <span className="archive-paper-label">ARCHIVE</span>
+                    <span className="archive-paper-label">АРХИВ</span>
                     <span className="archive-paper-rule" aria-hidden="true" />
                     <strong>{archive.title.slice(0, 1).toUpperCase()}</strong>
                   </div>
