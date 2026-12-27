@@ -8,6 +8,7 @@ export default defineConfig({
     compatibilityFlags: ["nodejs_compat"],
     observability: { enabled: true, redactQueryString: true },
     assets: { notFoundHandling: "none" },
+    triggers: [{ type: "scheduled", schedule: "*/10 * * * *" }],
     env: {
       ASSETS: bindings.assets(),
     },
