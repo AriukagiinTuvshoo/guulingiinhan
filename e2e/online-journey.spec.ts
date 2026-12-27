@@ -28,7 +28,7 @@ test('mobile member sees the family directory, tree and story after online mutat
   await expect(page.getByRole('link', { name: /OnlineUpdated профайлыг нээх/ })).toBeVisible();
   await page.goto(`/tree?family=${family}`);
   await expect(page.getByRole('region', { name: 'Удмын модны ажлын хэсэг' })).toBeVisible();
-  await page.getByRole('button', { name: /Хайлт & Салбар/ }).click();
+  await page.getByRole('button', { name: /Хайлт ба салбар/ }).click();
   await page.getByLabel('Гэр бүлийн хүн хайх').fill('OnlineUpdated');
   await page.getByRole('region', { name: 'Хайлтын үр дүн' }).getByRole('button', { name: /OnlineUpdated/ }).click();
   await expect(page.getByRole('button', { name: 'OnlineUpdated хүнийг сонгох' })).toBeVisible();

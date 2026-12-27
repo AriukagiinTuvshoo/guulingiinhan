@@ -1,5 +1,7 @@
 'use client';
 
+import './kin-studio.css';
+
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import {
   X,
@@ -368,6 +370,7 @@ export function PedigreeWizardModal({
         background: 'var(--ui-backdrop)',
         backdropFilter: 'blur(6px)',
       }}
+      className="kin-wizard"
       role="dialog"
       aria-modal="true"
       aria-labelledby="pedigree-wizard-title"
@@ -419,10 +422,10 @@ export function PedigreeWizardModal({
                 id="pedigree-wizard-title"
                 style={{ font: '700 18px Georgia, serif', margin: 0, color: 'var(--ui-text)' }}
               >
-                Удмын Ухаалаг Холболт (Ураг Зангидах Хөтөч)
+                Ураг төрөл холбох
               </h2>
               <small style={{ color: 'var(--ui-text-secondary)', fontSize: '11.5px' }}>
-                Шинэ хүн бүртгэж зангидах эсвэл бүртгэлтэй хүмүүсийг хооронд нь ухаалгаар холбох
+                Хүнээ сонгоод ямар хамааралтайг заана уу.
               </small>
             </div>
           </div>
@@ -515,7 +518,7 @@ export function PedigreeWizardModal({
                   boxShadow: mode === 'create' ? 'var(--ui-shadow-sm)' : 'none',
                 }}
               >
-                <UserPlus size={15} /> ✨ Шинэ хүн бүртгэж холбох
+                <UserPlus size={15} /> Шинэ хүн
               </button>
               <button
                 type="button"
@@ -540,7 +543,7 @@ export function PedigreeWizardModal({
                   opacity: people.length < 2 ? 0.5 : 1,
                 }}
               >
-                <Link2 size={15} /> 🔗 Бүртгэлтэй хүнээс сонгож холбох
+                <Link2 size={15} /> Бүртгэлтэй хүн
               </button>
             </div>
           )}
@@ -567,7 +570,7 @@ export function PedigreeWizardModal({
                     marginBottom: '6px',
                   }}
                 >
-                  1. Тулгуур хүн (Хэнтэй холбох вэ?):
+                  1. Хэнтэй холбох вэ?
                 </label>
                 <select
                   value={anchorPersonId}
@@ -598,24 +601,25 @@ export function PedigreeWizardModal({
                 marginBottom: '8px',
               }}
             >
-              2. Энэ хүний хэн болох вэ? (Ургийн хамаарал):
+              2. Энэ хүний хэн болох вэ?
             </label>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '8px' }}>
+            <div className="kin-roles" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '8px' }}>
               {[
-                { key: 'father', label: '👨‍🦳 Эцэг', desc: 'Төрсөн / өргөсөн аав' },
-                { key: 'mother', label: '👵 Эх', desc: 'Төрсөн / өргөсөн ээж' },
-                { key: 'spouse', label: '💍 Хань', desc: 'Эхнэр / Нөхөр' },
-                { key: 'son', label: '👦 Хүү', desc: 'Үр хүүхэд (Эрэгтэй)' },
-                { key: 'daughter', label: '👧 Охин', desc: 'Үр хүүхэд (Эмэгтэй)' },
-                { key: 'sibling', label: '🤝 Ах, эгч, дүү', desc: 'Нэг эцэг эхийн хүүхэд' },
+                { key: 'father', label: 'Эцэг', desc: 'Төрсөн / өргөсөн аав' },
+                { key: 'mother', label: 'Эх', desc: 'Төрсөн / өргөсөн ээж' },
+                { key: 'spouse', label: 'Хань', desc: 'Эхнэр / Нөхөр' },
+                { key: 'son', label: 'Хүү', desc: 'Үр хүүхэд (Эрэгтэй)' },
+                { key: 'daughter', label: 'Охин', desc: 'Үр хүүхэд (Эмэгтэй)' },
+                { key: 'sibling', label: 'Ах, эгч, дүү', desc: 'Нэг эцэг эхийн хүүхэд' },
                 ...(mode === 'create'
-                  ? [{ key: 'standalone', label: '⭐ Шинэ язгуур', desc: 'Салангид эхлэл' }]
+                  ? [{ key: 'standalone', label: 'Шинэ язгуур', desc: 'Салангид эхлэл' }]
                   : []),
               ].map((item) => {
                 const isSelected = role === item.key;
                 return (
                   <button
                     key={item.key}
+                    aria-pressed={isSelected}
                     type="button"
                     onClick={() => setRole(item.key as RelativeRole)}
                     disabled={loading}
@@ -663,7 +667,7 @@ export function PedigreeWizardModal({
                   </option>
                   {candidateCoParentsForChild.map((sp) => (
                     <option key={sp.id} value={sp.id}>
-                      💍 {sp.last_name} {sp.first_name} (Ханьтай нь хамт эцэг эхээр зангидах)
+                      {sp.last_name} {sp.first_name}
                     </option>
                   ))}
                 </select>
@@ -707,7 +711,7 @@ export function PedigreeWizardModal({
                         onChange={(e) => setAutoMarryCoparent(e.target.checked)}
                         style={{ accentColor: 'var(--ui-accent-bright)' }}
                       />
-                      <span>Эцэг эх хоёрын хооронд автоматаар Гэрлэлтийн холбоос (💍 Хос) үүсгэх</span>
+                      <span>Эцэг эх хоёрын хооронд автоматаар Гэрлэлтийн холбоос (Хос) үүсгэх</span>
                     </label>
                     <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', cursor: 'pointer' }}>
                       <input
@@ -910,7 +914,7 @@ export function PedigreeWizardModal({
                   marginBottom: '10px',
                 }}
               >
-                3. Шинэ хүний мэдээлэл:
+                3. Шинэ хүний мэдээлэл
               </label>
 
               <div
@@ -922,7 +926,7 @@ export function PedigreeWizardModal({
                 }}
               >
                 <label className="ui-label">
-                  Эцгийн нэр / Овог (Last Name)
+                  Эцэг, эхийн нэр
                   <input
                     type="text"
                     value={lastName}
@@ -935,7 +939,7 @@ export function PedigreeWizardModal({
                 </label>
 
                 <label className="ui-label">
-                  Өөрийн нэр (First Name) *
+                  Өөрийн нэр *
                   <input
                     type="text"
                     value={firstName}
@@ -1066,13 +1070,13 @@ export function PedigreeWizardModal({
               }}
             >
               {loading ? (
-                'Зангидаж байна…'
+                'Хадгалж байна…'
               ) : (
                 <>
                   <Sparkles size={16} />{' '}
                   {mode === 'existing' && role !== 'standalone'
-                    ? 'Сонгосон хүнтэй ураг зангидах'
-                    : 'Бүртгэж, Ургийн модонд зангидах'}
+                    ? 'Холбох'
+                    : 'Модонд нэмэх'}
                 </>
               )}
             </button>

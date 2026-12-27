@@ -1,5 +1,7 @@
 'use client';
 
+import { LineageCanvas } from './lineage-canvas';
+
 import { useMemo, useState } from 'react';
 import { ArrowUpDown, Plus } from 'lucide-react';
 import { personName, TreeData, TreePerson } from '../lib/api';
@@ -166,7 +168,7 @@ export default function HushTreeView({
 
   // Layout geometry (responsive SVG viewBox)
   const R = 30;
-  const W = Math.max(820, Math.max(siblings.length, children.length, 3) * 148 + 140);
+  const W = Math.max(540, siblings.length * 144 + 120, children.length * 128 + 50);
   const CX = W / 2;
   const Y_ROOT = inverted ? 86 : 408;
   const Y_MID = 248;
@@ -177,8 +179,8 @@ export default function HushTreeView({
   const parentPositions =
     parentNodes.length === 2
       ? [
-          { person: parentNodes[0], x: CX - 56, y: Y_ROOT },
-          { person: parentNodes[1], x: CX + 56, y: Y_ROOT },
+          { person: parentNodes[0], x: CX - 62, y: Y_ROOT },
+          { person: parentNodes[1], x: CX + 62, y: Y_ROOT },
         ]
       : parentNodes.length === 1
       ? [{ person: parentNodes[0], x: CX, y: Y_ROOT }]
@@ -188,7 +190,7 @@ export default function HushTreeView({
   type MidSlot = { person: TreePerson; spouse: TreePerson | null; cx: number; x1: number; x2?: number };
   const midSlotsRaw = siblings.map((s) => {
     const sp = s.id === focal.id ? focalSpouse : null;
-    return { person: s, spouse: sp, width: sp ? 176 : 112 };
+    return { person: s, spouse: sp, width: sp ? 240 : 112 };
   });
   const totalMidW =
     midSlotsRaw.reduce((acc, s) => acc + s.width, 0) + Math.max(0, midSlotsRaw.length - 1) * 28;
@@ -201,8 +203,8 @@ export default function HushTreeView({
       person: s.person,
       spouse: s.spouse,
       cx,
-      x1: s.spouse ? cx - 44 : cx,
-      x2: s.spouse ? cx + 44 : undefined,
+      x1: s.spouse ? cx - 62 : cx,
+      x2: s.spouse ? cx + 62 : undefined,
     });
   }
   const focalSlot = midSlots.find((s) => s.person.id === focal.id) ?? midSlots[0];
@@ -244,7 +246,7 @@ export default function HushTreeView({
     key: string,
   ) {
     const label = shortName(p);
-    const pillW = Math.max(72, label.length * 7.8 + 24);
+    const pillW = Math.min(118, Math.max(72, label.length * 8.2 + 24));
     const zodiac = computeMongolianZodiac(p.birth_date, p.gender);
     const kidCount = childrenOf.get(p.id)?.length ?? 0;
     const medal = getMotherGloryMedal(p.gender, kidCount);
@@ -306,7 +308,7 @@ export default function HushTreeView({
           height={23}
           rx={11.5}
         />
-        <text className="hush-node__name" x={x} y={y + R + 12}>
+        <text className="hush-node__name" textLength={label.length > 11 ? pillW - 10 : undefined} lengthAdjust="spacingAndGlyphs" x={x} y={y + R + 12}>
           {label}
         </text>
       </g>
@@ -350,7 +352,7 @@ export default function HushTreeView({
         </div>
       </div>
 
-      <div className="hush-canvas">
+      <LineageCanvas focus={selectedId}>
         <svg viewBox={`0 0 ${W} 495`} className="hush-svg" role="group" aria-label="Амьд Хуш мод">
           {/* Natural ground hill */}
           <path
@@ -477,7 +479,7 @@ export default function HushTreeView({
             </g>
           )}
         </svg>
-      </div>
+      </LineageCanvas>
 
       {canEdit && onQuickAdd && (
         <div className="hush-quick-bar">

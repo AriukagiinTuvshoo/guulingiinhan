@@ -82,32 +82,62 @@ export default function GoldenHeritageTree({
   const [dragging, setDragging] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const dragStart = useRef({ x: 0, y: 0 });
-  const panStart = useRef({ x: 0, y: 0 });
   const anchorRef = useRef<{ personId: string; prevX: number; prevY: number } | null>(null);
-  const hasAutoCenteredRef = useRef(false);
-
-  // Fit and center the tree horizontally on initial load so all branches are visible without clipping.
+  const selected = useRef(selectedId);
   useLayoutEffect(() => {
-    if (hasAutoCenteredRef.current) return;
-    const scroller = scrollRef.current;
-    if (!scroller || layout.width <= 0 || layout.nodes.length === 0) return;
-    hasAutoCenteredRef.current = true;
-    const availW = Math.max(280, scroller.clientWidth - 28);
-    const availH = Math.max(240, scroller.clientHeight - 84);
-    const minZoom = scroller.clientWidth < 520 ? 0.24 : 0.55;
-    const fitZoom = Math.max(minZoom, Math.min(0.88, Math.min(availW / layout.width, availH / Math.max(layout.height, 1))));
-    const nextZoom = Number(fitZoom.toFixed(2));
-    setZoom(nextZoom);
-    const scaledWidth = layout.width * nextZoom;
-    if (scaledWidth <= scroller.clientWidth) {
-      const centerOffset = Math.max(0, Math.round((scroller.clientWidth - scaledWidth) / 2));
-      setPan({ x: centerOffset, y: 8 });
-      scroller.scrollLeft = 0;
-    } else {
-      setPan({ x: 0, y: 8 });
-      scroller.scrollLeft = 0;
+    selected.current = selectedId;
+    const node = layout.nodeById.get(selectedId);
+    const el = scrollRef.current;
+    if (!node || !el) return;
+    const card = document.getElementById('tree-person-' + selectedId)?.getBoundingClientRect();
+    if (!card) return;
+    const view = el.getBoundingClientRect();
+    if (card.left < view.left || card.right > view.right || card.top < view.top || card.bottom > view.bottom - 74) {
+      el.scrollBy({ left: card.left + card.width / 2 - view.left - view.width / 2,
+        top: card.top + card.height / 2 - view.top - (view.height - 74) / 2, behavior: 'instant' });
     }
-  }, [layout.width, layout.height, layout.nodes.length]);
+  }, [selectedId, layout]);
+
+  const frame = useCallback((fit: boolean, reset = false) => {
+    const el = scrollRef.current;
+    if (!el || !layout.nodes.length || !el.clientWidth) return;
+    const w = el.clientWidth;
+    const h = el.clientHeight - 74;
+    const ratio = Math.min((w - 24) / layout.width, h / layout.height, 1);
+    const scale = reset ? 1 : Math.max(fit ? 0.06 : 0.82, Math.floor(ratio * 100) / 100);
+    const node = layout.nodeById.get(selected.current) ?? layout.nodes[0];
+    const x = Math.max(0, (w - layout.width * scale) / 2);
+    const y = Math.max(0, (h - layout.height * scale) / 2);
+    setZoom(scale);
+    setPan({ x, y });
+    requestAnimationFrame(() => {
+      el.scrollLeft = (node.x + node.width / 2) * scale + x - w / 2;
+      el.scrollTop = (node.y + node.height / 2) * scale + y - h / 2;
+    });
+  }, [layout]);
+
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const resize = new ResizeObserver(() => frame(false));
+    resize.observe(el);
+    return () => resize.disconnect();
+  }, [frame]);
+
+  function zoomBy(delta: number) {
+    const el = scrollRef.current;
+    if (!el) return;
+    const next = Math.max(0.06, Math.min(1.8, Number((zoom + delta).toFixed(2))));
+    const cx = el.clientWidth / 2;
+    const cy = (el.clientHeight - 74) / 2;
+    const x = Math.max(0, cx - layout.width * next / 2);
+    const y = Math.max(0, cy - layout.height * next / 2);
+    const left = (el.scrollLeft + cx - pan.x) * next / zoom - cx + x;
+    const top = (el.scrollTop + cy - pan.y) * next / zoom - cy + y;
+    setPan({ x, y });
+    setZoom(next);
+    requestAnimationFrame(() => el.scrollTo({ left, top }));
+  }
 
   // Preserve the clicked node's exact screen position after collapse/expand relayout.
   useLayoutEffect(() => {
@@ -129,32 +159,18 @@ export default function GoldenHeritageTree({
     }
   }, [layout, zoom]);
 
-  const handleFitToScreen = useCallback(() => {
-    const scroller = scrollRef.current;
-    if (!scroller || layout.width <= 0 || layout.height <= 0) return;
-    const vw = Math.max(320, scroller.clientWidth - 48);
-    const vh = Math.max(320, scroller.clientHeight - 104);
-    const fitZoom = Math.max(0.22, Math.min(1.1, Math.min(vw / layout.width, vh / layout.height)));
-    const roundedZoom = Number(fitZoom.toFixed(2));
-    setZoom(roundedZoom);
-    setPan({ x: 0, y: 0 });
-    scroller.scrollTo({ left: 0, top: 0, behavior: 'smooth' });
-  }, [layout.height, layout.width]);
-
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if ((e.target as HTMLElement).closest('button, a')) return;
+    if (e.pointerType !== 'mouse' || (e.target as HTMLElement).closest('button, a')) return;
     setDragging(true);
     dragStart.current = { x: e.clientX, y: e.clientY };
-    panStart.current = { ...pan };
+
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!dragging) return;
-    setPan({
-      x: Math.round(panStart.current.x + (e.clientX - dragStart.current.x)),
-      y: Math.round(panStart.current.y + (e.clientY - dragStart.current.y)),
-    });
+    e.currentTarget.scrollBy(dragStart.current.x - e.clientX, dragStart.current.y - e.clientY);
+    dragStart.current = { x: e.clientX, y: e.clientY };
   };
 
   const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -175,12 +191,14 @@ export default function GoldenHeritageTree({
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerUp}
         aria-label="Алтан удмын модны интерактив талбар"
       >
         <div
           style={{
-            width: Math.max(layout.width * zoom + 120, 760),
-            height: Math.max(layout.height * zoom + 140, 560),
+            width: layout.width * zoom + pan.x * 2,
+            height: layout.height * zoom + pan.y * 2 + 74,
+            overflow: 'clip',
             position: 'relative',
           }}
         >
@@ -190,7 +208,7 @@ export default function GoldenHeritageTree({
               width: layout.width,
               height: layout.height,
               transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
-              transition: dragging ? 'none' : 'transform 280ms cubic-bezier(0.22, 1, 0.36, 1)',
+              transition: 'none',
             }}
           >
             {/* Root-anchored Generation Labels (1-р үе … 9-р үе, or ? when root not loaded) */}
@@ -198,7 +216,7 @@ export default function GoldenHeritageTree({
               <div
                 key={`gen-${header.generation}`}
                 className="golden-gen-badge"
-                style={{ top: header.y + 6 }}
+                style={{ top: header.y - 32 }}
                 aria-label={`${header.label} (${header.count} хүн)`}
               >
                 <span>{header.label}</span>
@@ -398,7 +416,7 @@ export default function GoldenHeritageTree({
         <button
           type="button"
           className="golden-dock-btn"
-          onClick={() => setZoom((z) => Math.max(0.22, Number((z - 0.1).toFixed(2))))}
+          onClick={() => zoomBy(-0.1)}
           aria-label="Жижигрүүлэх"
         >
           <Minus size={14} />
@@ -407,7 +425,7 @@ export default function GoldenHeritageTree({
         <button
           type="button"
           className="golden-dock-btn"
-          onClick={() => setZoom((z) => Math.min(1.8, Number((z + 0.1).toFixed(2))))}
+          onClick={() => zoomBy(0.1)}
           aria-label="Томруулах"
         >
           <Plus size={14} />
@@ -415,7 +433,7 @@ export default function GoldenHeritageTree({
         <button
           type="button"
           className="golden-dock-btn"
-          onClick={handleFitToScreen}
+          onClick={() => frame(true)}
           aria-label="Дэлгэцэд багтаах"
           title="Дэлгэцэд багтаах"
         >
@@ -424,11 +442,7 @@ export default function GoldenHeritageTree({
         <button
           type="button"
           className="golden-dock-btn"
-          onClick={() => {
-            setZoom(0.88);
-            setPan({ x: 0, y: 0 });
-            scrollRef.current?.scrollTo({ left: 0, top: 0, behavior: 'smooth' });
-          }}
+          onClick={() => frame(false, true)}
           aria-label="Тэгшлэх"
           title="Тэгшлэх"
         >

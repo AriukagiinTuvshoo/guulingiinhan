@@ -2,17 +2,16 @@
 
 import { BOOK_PALETTES, BOOK_PRINT, type BookTheme } from '../lib/theme-tokens';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { BookOpen, Check, Eye, Languages, Printer, Sparkles, X } from 'lucide-react';
+import { BookOpen, Check, Eye, Printer, X } from 'lucide-react';
 import {
   api,
   Family,
   MemoryListItem,
-  MemoryListPage,
   personName,
   StoryListItem,
-  StoryListPage,
   TreeData,
 } from '../lib/api';
+import styles from './family-book.module.css';
 import { useFocusTrap } from '../lib/use-focus-trap';
 import { computeMongolianZodiac, getMotherGloryMedal, toTraditionalMongolianScript } from '../lib/mongolian-zodiac';
 
@@ -40,54 +39,78 @@ function lifeRange(birth?: string | null, death?: string | null, isAlive?: boole
   return 'Огноо тодорхойгүй';
 }
 
-export function FamilyBookModal({ isOpen, onClose, family, tree }: FamilyBookModalProps) {
+// A four-branched tree in a traditional circular roof frame, shared by the jacket and the print.
+const crest = `<svg aria-hidden="true" viewBox="0 0 160 160" fill="none" stroke="currentColor">
+  <circle cx="80" cy="80" r="73"/><circle cx="80" cy="80" r="68" stroke-width="3"/>
+  ${Array.from({ length: 64 }, (_, i) => `<path d="M80 12v${i % 8 === 0 ? 11 : 5}" transform="rotate(${i * 5.625} 80 80)"/>`).join('')}
+  <path d="M80 34l8 10-8 10-8-10z" stroke-width="2"/>
+  <path d="M80 55v58m0-25Q46 86 45 64m35 24q34-2 35-24M80 74Q64 70 65 55m15 19q16-4 15-19M80 92Q75 127 42 109M80 92q5 35 38 17m-38-4q0 15-16 19m16-19q0 15 16 19" stroke-width="3" stroke-linecap="round"/>
+  <g fill="currentColor"><circle cx="45" cy="60" r="5"/><circle cx="115" cy="60" r="5"/>
+  <circle cx="65" cy="52" r="4"/><circle cx="95" cy="52" r="4"/>
+  <path d="M58 98Q43 97 38 84q19 2 20 14m44 0q15-1 20-14-19 2-20 14M80 115l5 8-5 8-5-8z"/></g>
+</svg>`;
+
+type Chapters = { stories: StoryListItem[]; memories: MemoryListItem[] };
+
+async function readChapter<T extends { id: string }>(url: string, signal: AbortSignal) {
+  const items = new Map<string, T>();
+  for (let page = 1; ; page++) {
+    const result = await api<{ items: T[]; has_next: boolean }>(`${url}?page=${page}&page_size=50`, { signal });
+    const previous = items.size;
+    for (const item of result.items) items.set(item.id, item);
+    if (!result.has_next) return [...items.values()];
+    if (previous === items.size) throw new Error('Incomplete book chapter');
+  }
+}
+
+export function FamilyBookModal(props: FamilyBookModalProps) {
+  if (!props.family) return null;
+  return <BookEditor key={props.family.id} {...props} family={props.family} />;
+}
+
+function BookEditor({ isOpen, onClose, family, tree }: FamilyBookModalProps & { family: Family }) {
   const [bookTitle, setBookTitle] = useState('');
   const [dedication, setDedication] = useState(
     'Өвөг дээдсийнхээ нэр алдар, амьдралын түүх, гэр бүлийн нандин дурсамжийг хойч үедээ өвлүүлэн үлдээв.',
   );
-  const [theme, setTheme] = useState<BookTheme>('gold_foil');
+  const [theme, setTheme] = useState<BookTheme>('emerald');
   const [includeMongolianScript, setIncludeMongolianScript] = useState(true);
   const [includeTreeDiagram, setIncludeTreeDiagram] = useState(true);
   const [includeDirectory, setIncludeDirectory] = useState(true);
   const [includeStories, setIncludeStories] = useState(true);
   const [includeMemories, setIncludeMemories] = useState(true);
   const [includeTimelineAndSign, setIncludeTimelineAndSign] = useState(true);
-  const [stories, setStories] = useState<StoryListItem[]>([]);
-  const [memories, setMemories] = useState<MemoryListItem[]>([]);
-  const [loadingContent, setLoadingContent] = useState(false);
-
+  const [chapters, setChapters] = useState<Chapters>();
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
+  const [popupBlocked, setPopupBlocked] = useState(false);
   const dialogRef = useRef<HTMLDivElement>(null);
-  useFocusTrap(isOpen && Boolean(family), dialogRef, { onEscape: onClose });
+  useFocusTrap(isOpen, dialogRef, { onEscape: onClose });
 
+  const needsLibrary = includeStories || includeMemories;
   useEffect(() => {
-    if (!isOpen || !family) return;
-    let active = true;
+    if (!isOpen || !needsLibrary) return;
     const controller = new AbortController();
-    setLoadingContent(true);
+    const { signal } = controller;
+    const root = `/families/${encodeURIComponent(family.id)}`;
+    setLoadFailed(false);
+    setChapters(undefined);
     Promise.all([
-      api<StoryListPage>(`/families/${encodeURIComponent(family.id)}/stories?page=1&page_size=20`, {
-        signal: controller.signal,
-      }).catch(() => ({ items: [], page: 1, page_size: 20, total: 0, has_next: false })),
-      api<MemoryListPage>(`/families/${encodeURIComponent(family.id)}/memories?page=1&page_size=15`, {
-        signal: controller.signal,
-      }).catch(() => ({ items: [], page: 1, page_size: 15, total: 0, has_next: false })),
-    ])
-      .then(([storyPage, memoryPage]) => {
-        if (!active) return;
-        setStories(storyPage.items ?? []);
-        setMemories(memoryPage.items ?? []);
-      })
-      .finally(() => {
-        if (active) setLoadingContent(false);
-      });
-    return () => {
-      active = false;
-      controller.abort();
-    };
-  }, [isOpen, family]);
+      readChapter<StoryListItem>(root + '/stories', signal),
+      readChapter<MemoryListItem>(root + '/memories', signal),
+    ]).then(([stories, memories]) => {
+      if (!signal.aborted) setChapters({ stories, memories });
+    }).catch(() => {
+      if (!signal.aborted) setLoadFailed(true);
+    });
+    return () => controller.abort();
+  }, [isOpen, family.id, needsLibrary, retry]);
 
-  const effectiveTitle = bookTitle.trim() || `${family?.name ?? 'Гэр бүлийн'} — Ургийн Ном`;
-  const verticalFamilyScript = toTraditionalMongolianScript(family?.name ?? 'Гуулингийнхан');
+  const stories = chapters?.stories ?? [];
+  const memories = chapters?.memories ?? [];
+  const waiting = needsLibrary && !chapters;
+  const effectiveTitle = bookTitle.trim() || `${family.name} — Ургийн ном`;
+  const verticalFamilyScript = toTraditionalMongolianScript(family.name);
 
   const directoryGroups = useMemo(() => {
     const persons = tree?.persons ?? [];
@@ -244,19 +267,19 @@ export function FamilyBookModal({ isOpen, onClose, family, tree }: FamilyBookMod
 
   function buildBookHtml(autoPrint: boolean) {
     const alkhanBand = `<svg class="alkhan-band" width="100%" height="16" aria-hidden="true"><defs><pattern id="bk-alk" width="32" height="16" patternUnits="userSpaceOnUse"><path d="M2 14V2h26v10H10V6h10" fill="none" stroke="${palette.accent}" stroke-width="1.6"/></pattern></defs><rect width="100%" height="16" fill="url(#bk-alk)"/></svg>`;
-    const ulziiSvg = `<svg width="46" height="46" viewBox="-24 -24 48 48" aria-hidden="true"><rect x="-15" y="-15" width="30" height="30" transform="rotate(45)" fill="none" stroke="${palette.accent}" stroke-width="2.2"/><rect x="-8" y="-8" width="16" height="16" transform="rotate(45)" fill="none" stroke="${palette.accent}" stroke-width="1.4"/><circle r="3.2" fill="${palette.accent}"/></svg>`;
-
-    const treeChapterHtml = includeTreeDiagram
+    let chapterIndex = 0;
+    const numberChapters = (html: string) => html.replace(/<span class="chapter-num">БҮЛЭГ [IV]+/g, () => `<span class="chapter-num">БҮЛЭГ ${++chapterIndex}`);
+    const treeChapterHtml = includeTreeDiagram && peopleCount > 0
       ? `
         <section class="book-chapter">
           <div class="chapter-head">
             <span class="chapter-num">УРГИЙН МОДНЫ ЗУРАГЛАЛ · ТООНО НАРХАН</span>
-            <h2>${escapeHtml(family?.name ?? '')} — Удмын Хүрд (${peopleCount} хүн)</h2>
+            <h2>${escapeHtml(family?.name ?? '')} — Удмын хүрд</h2>
             ${alkhanBand}
           </div>
           <div class="tree-folio-box">
             ${buildToonoVectorSvg()}
-            <p style="text-align:center;font-size:12px;color:${palette.muted};margin:8px 0 0">64 уньтай Монгол гэрийн тооны бэлгэдлээр бүх үеийг төвөөс гадагш дүрсэлсэн векторын зураглал.</p>
+            <p style="text-align:center;font-size:12px;color:${palette.muted};margin:8px 0 0">Үндсэн салааны эхний зургаан үеийг тоононы төвөөс гадагш дүрслэв.</p>
           </div>
         </section>`
       : '';
@@ -296,7 +319,7 @@ export function FamilyBookModal({ isOpen, onClose, family, tree }: FamilyBookMod
           </div>
           ${honoredMothers.length > 0 ? `<div class="honor-box"><strong>★ Алдарт эхчүүдийн хүндэтгэл:</strong> ${honoredMothers.map((h) => `${escapeHtml(h.name)} (${escapeHtml(h.medal.title)})`).join(' · ')}</div>` : ''}
           <div class="timeline-list">
-            ${timelineEvents.slice(0, 24).map((ev) => `<div class="tl-row"><b>${escapeHtml(ev.year)}</b><span class="tl-kind">${escapeHtml(ev.kind)}</span><span>${escapeHtml(ev.label)}</span></div>`).join('')}
+            ${timelineEvents.map((ev) => `<div class="tl-row"><b>${escapeHtml(ev.year)}</b><span class="tl-kind">${escapeHtml(ev.kind)}</span><span>${escapeHtml(ev.label)}</span></div>`).join('')}
           </div>
         </section>
         <section class="book-chapter sign-page">
@@ -321,7 +344,7 @@ export function FamilyBookModal({ isOpen, onClose, family, tree }: FamilyBookMod
         <section class="book-chapter">
           <div class="chapter-head">
             <span class="chapter-num">БҮЛЭГ I · УРГИЙН ШАСТИР</span>
-            <h2>Удмын гишүүдийн бүрэн лавлах (${peopleCount} хүн)</h2>
+            <h2>Удмын гишүүдийн лавлах (${peopleCount} хүн)</h2>
             ${alkhanBand}
           </div>
           <div class="directory-grid">
@@ -353,7 +376,7 @@ export function FamilyBookModal({ isOpen, onClose, family, tree }: FamilyBookMod
         <section class="book-chapter">
           <div class="chapter-head">
             <span class="chapter-num">БҮЛЭГ II · АМАН ТҮҮХ &amp; НАМТАР</span>
-            <h2>Гэр бүлийн түүх ба хууч яриа (${stories.length})</h2>
+            <h2>Түүх, хууч ярианы хэсгүүд (${stories.length})</h2>
             ${alkhanBand}
           </div>
           ${stories
@@ -398,7 +421,7 @@ export function FamilyBookModal({ isOpen, onClose, family, tree }: FamilyBookMod
 <head>
   <meta charset="utf-8" />
   <title>${escapeHtml(effectiveTitle)}</title>
-  <link href="https://fonts.googleapis.com/css2?family=Philosopher:wght@400;700&family=Noto+Serif:wght@400;700&display=swap" rel="stylesheet">
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
   <style>
     @page { size: A4 portrait; margin: 14mm; }
     * { box-sizing: border-box; }
@@ -413,18 +436,19 @@ export function FamilyBookModal({ isOpen, onClose, family, tree }: FamilyBookMod
     }
     h1, h2, h3, .cover-title { font-family: "Philosopher", Georgia, serif; }
     .cover-page {
-      min-height: 262mm;
+      min-height: 258mm;
+      overflow-wrap: anywhere;
       background: ${palette.coverBg};
       color: ${palette.coverInk};
       border: 4px double ${palette.accent};
       border-radius: 12px;
-      padding: 22mm 18mm;
+      padding: 11mm 12mm;
       display: flex;
       flex-direction: column;
       justify-content: space-between;
       text-align: center;
       position: relative;
-      page-break-after: always;
+      break-inside: avoid;
       box-shadow: inset 0 0 0 10px ${BOOK_PRINT.goldInset};
     }
     .cover-eyebrow {
@@ -441,19 +465,20 @@ export function FamilyBookModal({ isOpen, onClose, family, tree }: FamilyBookMod
       font-size: 28px;
       letter-spacing: 2px;
       color: ${palette.accent};
-      min-height: 110px;
+      max-height: 110px;
+      max-width: 100%;
       display: inline-block;
     }
     .cover-title {
-      font-size: 38px;
+      font-size: ${effectiveTitle.length > 55 ? 24 : 36}px;
       line-height: 1.15;
       margin: 10px 0 14px;
       color: ${palette.coverInk};
     }
     .cover-dedication {
       max-width: 460px;
-      margin: 0 auto 24px;
-      font-size: 15px;
+      margin: 0 auto 18px;
+      font-size: ${dedication.length > 180 ? 13 : 15}px;
       opacity: 0.9;
       font-style: italic;
     }
@@ -485,11 +510,27 @@ export function FamilyBookModal({ isOpen, onClose, family, tree }: FamilyBookMod
       margin-bottom: 10px;
     }
     .cover-date { font-size: 12px; opacity: 0.78; }
-    .book-chapter { padding: 10mm 4mm; page-break-after: always; }
+    .crest { width: 34mm; margin: 0 auto; color: ${palette.accent}; }
+    .crest svg { display: block; }
+    .book-chapter { padding: 7mm 4mm; break-before: page; overflow-wrap: anywhere; }
+    .tl-row, .chapter-head { break-inside: avoid; }
+    .chapter-head { break-after: avoid; }
+    .entry-desc, .cover-dedication { white-space: pre-line; }
+    @media screen {
+      body { max-width: 210mm; margin: auto; padding: 12px; }
+      .book-chapter { margin-top: 24px; }
+    }
+    @media screen and (max-width: 540px) {
+      .cover-page { padding: 24px 12px; min-height: 0; gap: 18px; }
+      .cover-title { font-size: 23px; }
+      .cover-stats { padding: 8px; gap: 8px; }
+      .book-chapter .directory-grid { grid-template-columns: 1fr; }
+      .book-chapter .tl-row { grid-template-columns: 45px 64px 1fr; gap: 4px; }
+    }
     .chapter-head { margin-bottom: 16px; }
     .chapter-num { font-size: 11px; letter-spacing: 0.16em; color: ${palette.muted}; font-weight: 700; }
     .chapter-head h2 { margin: 4px 0 8px; font-size: 26px; color: ${palette.ink}; }
-    .directory-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+    .directory-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
     .person-entry {
       background: ${palette.pageCard};
       border: 1.5px solid ${palette.border};
@@ -552,10 +593,10 @@ export function FamilyBookModal({ isOpen, onClose, family, tree }: FamilyBookMod
   <section class="cover-page">
     <div>
       ${alkhanBand}
-      <div class="cover-eyebrow">ГУУЛИНГИЙНХАН · МОНГОЛ УРГИЙН ШАСТИР</div>
+      <div class="cover-eyebrow">МОНГОЛ УРГИЙН ШАСТИР</div>
     </div>
     <div>
-      ${ulziiSvg}
+      <div class="crest">${crest}</div>
       ${includeMongolianScript ? `<div class="cover-vertical-script" lang="mn-Mong">${escapeHtml(verticalFamilyScript)}</div>` : ''}
       <h1 class="cover-title">${escapeHtml(effectiveTitle)}</h1>
       <p class="cover-dedication">${escapeHtml(dedication)}</p>
@@ -566,256 +607,100 @@ export function FamilyBookModal({ isOpen, onClose, family, tree }: FamilyBookMod
       </div>
     </div>
     <div>
-      <div class="tamga-seal">ГУУЛИНГИЙНХАН · УРГИЙН ТАМГА</div>
+      <div class="tamga-seal">УРГИЙН ТАМГА</div>
       <div class="cover-date">Хэвлэсэн огноо: ${escapeHtml(todayStr)}</div>
       ${alkhanBand}
     </div>
   </section>
   ${treeChapterHtml}
-  ${directoryHtml}
-  ${storiesHtml}
-  ${memoriesHtml}
-  ${timelineAndSignHtml}
-  ${autoPrint ? `<script>window.addEventListener('load',function(){setTimeout(function(){window.print();},300);});</script>` : ''}
+  ${numberChapters(directoryHtml + storiesHtml + memoriesHtml + timelineAndSignHtml)}
+  ${autoPrint ? `<script>window.addEventListener('load',function(){document.fonts.ready.then(function(){window.print();});});</script>` : ''}
 </body>
 </html>`;
   }
 
   function openBookWindow(autoPrint: boolean) {
     const win = window.open('', '_blank');
+    setPopupBlocked(!win);
     if (!win) return;
+    win.opener = null;
     win.document.open();
     win.document.write(buildBookHtml(autoPrint));
     win.document.close();
   }
 
+  const sections = [
+    { label: 'Монгол бичиг', detail: 'Хавтас ба нэрс', checked: includeMongolianScript, set: setIncludeMongolianScript },
+    { label: 'Удмын хүрд', detail: 'Тоонон зураг', checked: includeTreeDiagram, set: setIncludeTreeDiagram },
+    { label: 'Гишүүдийн лавлах', detail: `${peopleCount} хүн`, checked: includeDirectory, set: setIncludeDirectory },
+    { label: 'Түүхийн хэсгүүд', detail: chapters ? `${stories.length} түүх` : '', checked: includeStories, set: setIncludeStories },
+    { label: 'Дурсамжийн товчоон', detail: chapters ? `${memories.length} дурсамж` : '', checked: includeMemories, set: setIncludeMemories },
+    { label: 'Он дараалал', detail: 'Захиас, гарын үсэг', checked: includeTimelineAndSign, set: setIncludeTimelineAndSign },
+  ];
+
   return (
-    <div
-      className="tree-modal-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="family-book-modal-title"
-      onClick={(event) => {
-        if (event.target === event.currentTarget) onClose();
-      }}
-    >
-      <div
-        ref={dialogRef}
-        tabIndex={-1}
-        className="tree-modal"
-        style={{ maxWidth: '820px', width: '100%', padding: '24px' }}
-      >
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'flex-start',
-            justifyContent: 'space-between',
-            gap: '12px',
-            marginBottom: '16px',
-            borderBottom: '1.5px solid var(--goldl)',
-            paddingBottom: '14px',
-          }}
-        >
+    <div className={styles.backdrop} onClick={event => { if (event.target === event.currentTarget) onClose(); }}>
+      <div className={styles.editor} role="dialog" aria-modal="true" aria-labelledby="family-book-modal-title" ref={dialogRef} tabIndex={-1}>
+        <header className={styles.top}>
+          <BookOpen aria-hidden="true" size={24} />
           <div>
-            <p
-              style={{
-                margin: 0,
-                fontSize: '11px',
-                fontWeight: 700,
-                letterSpacing: '0.14em',
-                color: 'var(--gt)',
-                textTransform: 'uppercase',
-              }}
-            >
-              <Sparkles size={12} style={{ display: 'inline', marginRight: 5 }} />
-              ХЭВЛЭЛИЙН СТУДИ · ОЛОН ХУУДАСТАЙ УРГИЙН НОМ PDF
-            </p>
-            <h2 id="family-book-modal-title" style={{ margin: '4px 0 0', fontSize: '22px', color: 'var(--hd)' }}>
-              📕 Бүрэн Ургийн Ном бэлтгэх
-            </h2>
+            <small>ХЭВЛЭЛИЙН ЭХ · A4</small>
+            <h2 id="family-book-modal-title">Ургийн ном</h2>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Цонх хаах"
-            style={{
-              background: 'transparent',
-              border: '1.5px solid var(--goldl)',
-              borderRadius: '50%',
-              width: 34,
-              height: 34,
-              display: 'grid',
-              placeItems: 'center',
-              cursor: 'pointer',
-              color: 'var(--hd)',
-            }}
-          >
-            <X size={17} />
-          </button>
-        </div>
-
-        <div className="book-studio-grid">
-          {/* Left: Live Gilded Hardcover Preview */}
-          <div
-            className="book-cover-preview"
-            style={{
-              background: palette.coverBg,
-              color: palette.coverInk,
-              border: `3px double ${palette.accent}`,
-            }}
-          >
-            <span style={{ fontSize: 9, letterSpacing: '0.2em', color: palette.accent, fontWeight: 700 }}>
-              МОНГОЛ УРГИЙН ШАСТИР
-            </span>
-            {includeMongolianScript && (
-              <div
-                style={{
-                  writingMode: 'vertical-lr',
-                  fontSize: 20,
-                  color: palette.accent,
-                  margin: '8px auto',
-                  maxHeight: 84,
-                }}
-              >
-                {verticalFamilyScript}
-              </div>
-            )}
-            <strong
-              style={{
-                fontFamily: 'var(--font-philosopher), Philosopher, serif',
-                fontSize: 18,
-                lineHeight: 1.2,
-                display: 'block',
-              }}
-            >
-              {effectiveTitle}
-            </strong>
-            <span style={{ fontSize: 11, opacity: 0.85 }}>
-              {peopleCount} хүн · {marriageCount} гэрлэлт
-            </span>
-            <span
-              style={{
-                display: 'inline-block',
-                padding: '3px 10px',
-                borderRadius: 4,
-                background: palette.sealBg,
-                color: 'var(--paper-white)',
-                fontSize: 9,
-                letterSpacing: '0.14em',
-                fontWeight: 700,
-              }}
-            >
-              УРГИЙН ТАМГА
-            </span>
-          </div>
-
-          {/* Right: Book Controls */}
-          <div style={{ display: 'grid', gap: '12px' }}>
-            <label style={{ display: 'grid', gap: '4px', fontSize: '13px', fontWeight: 600 }}>
-              Номын гарчиг
-              <input
-                type="text"
-                value={bookTitle}
-                onChange={(e) => setBookTitle(e.target.value)}
-                placeholder={`${family.name} — Ургийн Ном`}
-                maxLength={140}
-              />
-            </label>
-
-            <label style={{ display: 'grid', gap: '4px', fontSize: '13px', fontWeight: 600 }}>
-              Хавтасны оршил / Өвөг дээдсийн захиас
-              <textarea
-                rows={2}
-                value={dedication}
-                onChange={(e) => setDedication(e.target.value)}
-                maxLength={400}
-              />
-            </label>
-
-            <div>
-              <span style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '6px' }}>
-                Хэвлэлийн загвар (4 төрөл)
-              </span>
-              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                {(Object.keys(BOOK_PALETTES) as BookTheme[]).map((key) => (
-                  <button
-                    key={key}
-                    type="button"
-                    onClick={() => setTheme(key)}
-                    style={{
-                      padding: '6px 12px',
-                      borderRadius: '999px',
-                      fontSize: '12.5px',
-                      fontWeight: 600,
-                      cursor: 'pointer',
-                      border: theme === key ? '2px solid var(--foil-dark)' : '1px solid var(--goldl)',
-                      background: theme === key ? 'var(--gold-soft)' : 'transparent',
-                      color: 'var(--hd)',
-                    }}
-                  >
-                    {theme === key && <Check size={12} style={{ display: 'inline', marginRight: 4 }} />}
-                    {BOOK_PALETTES[key].label}
+          <button type="button" onClick={onClose} aria-label="Цонх хаах"><X size={20} /></button>
+        </header>
+        <div className={styles.body}>
+          <aside className={styles.stage} aria-label="Номын хавтас">
+            <div className={styles.jacket} style={{ background: palette.coverBg, color: palette.coverInk, borderColor: palette.accent }}>
+              <small style={{ color: palette.accent }}>УРГИЙН ШАСТИР</small>
+              <div className={styles.crest} style={{ color: palette.accent }} dangerouslySetInnerHTML={{ __html: crest }} />
+              <strong>{effectiveTitle}</strong>
+              {includeMongolianScript && <span lang="mn-Mong" className={styles.script} style={{ color: palette.accent }}>{verticalFamilyScript}</span>}
+              <small>{new Date().getFullYear()}</small>
+            </div>
+            <p>{peopleCount} хүн <span>◆</span> {marriageCount} гэрлэлт</p>
+          </aside>
+          <div className={styles.fields}>
+            <fieldset>
+              <legend>Хавтасны загвар</legend>
+              <div className={styles.swatches}>
+                {(Object.keys(BOOK_PALETTES) as BookTheme[]).map(key => (
+                  <button type="button" key={key} aria-pressed={theme === key} onClick={() => setTheme(key)}>
+                    <span style={{ background: BOOK_PALETTES[key].coverBg, color: BOOK_PALETTES[key].accent }}>
+                      {theme === key && <Check size={15} />}
+                    </span>
+                    {BOOK_PALETTES[key].label.split(' ').slice(1).join(' ')}
                   </button>
                 ))}
               </div>
-            </div>
-
-            <div
-              style={{
-                padding: '10px 12px',
-                borderRadius: '12px',
-                border: '1px solid var(--goldl)',
-                background: 'var(--bg2)',
-                display: 'grid',
-                gap: '6px',
-              }}
-            >
-              <strong style={{ fontSize: '12.5px', display: 'flex', alignItems: 'center', gap: 6 }}>
-                <BookOpen size={14} /> Бүлгүүд ба Бичгийн сонголт {loadingContent ? '(Ачаалж байна…)' : ''}
-              </strong>
-              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '13px', cursor: 'pointer' }}>
-                <input
-                  type="checkbox"
-                  checked={includeMongolianScript}
-                  onChange={(e) => setIncludeMongolianScript(e.target.checked)}
-                />
-                <Languages size={14} /> <strong>Босоо Монгол бичиг (Хүмүүн бичиг)</strong> хавтас &amp; нэрс дээр оруулах
-              </label>
-              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '13px', cursor: 'pointer' }}>
-                <input type="checkbox" checked={includeTreeDiagram} onChange={(e) => setIncludeTreeDiagram(e.target.checked)} />
-                <strong>Удмын Модны Зураглал</strong> (Тооно Нархан — 64 уньтай вектор зураг)
-              </label>
-              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '13px', cursor: 'pointer' }}>
-                <input type="checkbox" checked={includeDirectory} onChange={(e) => setIncludeDirectory(e.target.checked)} />
-                Бүлэг I: Удмын гишүүдийн лавлах ({peopleCount} хүн · 12 жилтэй)
-              </label>
-              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '13px', cursor: 'pointer' }}>
-                <input type="checkbox" checked={includeStories} onChange={(e) => setIncludeStories(e.target.checked)} />
-                Бүлэг II: Гэр бүлийн түүх ба хууч яриа ({stories.length} түүх)
-              </label>
-              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '13px', cursor: 'pointer' }}>
-                <input type="checkbox" checked={includeMemories} onChange={(e) => setIncludeMemories(e.target.checked)} />
-                Бүлэг III: Нандин дурсамжуудын товчоон ({memories.length} дурсамж)
-              </label>
-              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '13px', cursor: 'pointer' }}>
-                <input type="checkbox" checked={includeTimelineAndSign} onChange={(e) => setIncludeTimelineAndSign(e.target.checked)} />
-                Бүлэг IV: Түүхэн он цагийн хэлхээ, Алдарт эх &amp; Гарын үсгийн хуудас
-              </label>
-            </div>
+            </fieldset>
+            <label className={styles.field}>Номын гарчиг
+              <input type="text" value={bookTitle} onChange={e => setBookTitle(e.target.value)} placeholder={family.name + ' — Ургийн ном'} maxLength={140} />
+            </label>
+            <label className={styles.field}>Хойч үедээ үлдээх захиас
+              <textarea rows={3} value={dedication} onChange={e => setDedication(e.target.value)} maxLength={400} />
+            </label>
+            <fieldset>
+              <legend>Номд оруулах хэсгүүд</legend>
+              <div className={styles.sections}>
+                {sections.map(item => (
+                  <label key={item.label}>
+                    <input type="checkbox" checked={item.checked} onChange={e => item.set(e.target.checked)} />
+                    <span>{item.label}<small>{item.detail}</small></span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+            {tree?.meta?.truncated && <p role="status">Модны зөвхөн ачаалсан {peopleCount} гишүүн номд орно.</p>}
           </div>
         </div>
-
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '18px', flexWrap: 'wrap' }}>
-          <button type="button" className="hush-chip-btn" onClick={onClose}>
-            Хаах
-          </button>
-          <button type="button" className="hush-chip-btn" onClick={() => openBookWindow(false)}>
-            <Eye size={15} /> Урьдчилан харах
-          </button>
-          <button type="button" className="dash-tree-showcase__open" onClick={() => openBookWindow(true)}>
-            <Printer size={15} /> Ургийн ном хэвлэх (PDF)
-          </button>
-        </div>
+        <footer className={styles.foot}>
+          {popupBlocked && <p role="alert">Шинэ цонх нээхийг зөвшөөрөөд дахин оролдоно уу.</p>}
+          {waiting && (loadFailed ? <p role="alert">Түүх, дурсамжийг татаж чадсангүй. <button type="button" onClick={() => setRetry(retry + 1)}>Дахин татах</button></p>
+            : <p role="status">Түүх, дурсамжийг бэлтгэж байна…</p>)}
+          <button type="button" disabled={waiting} onClick={() => openBookWindow(false)}><Eye size={18} /> Урьдчилан харах</button>
+          <button className={styles.print} type="button" disabled={waiting} onClick={() => openBookWindow(true)}><Printer size={18} /> Хэвлэх / PDF</button>
+        </footer>
       </div>
     </div>
   );

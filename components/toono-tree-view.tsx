@@ -1,5 +1,7 @@
 'use client';
 
+import { LineageCanvas } from './lineage-canvas';
+
 import { BOOK_PRINT } from '../lib/theme-tokens';
 import { useMemo, useRef, useState } from 'react';
 import { Compass, Download, Languages, RotateCw } from 'lucide-react';
@@ -190,9 +192,25 @@ export default function ToonoTreeView({
     return mongolianScript ? toTraditionalMongolianScript(base) : base;
   }
 
+  // Downloads must retain resolved theme colors without access to the page stylesheet.
+  function exportDrawing(source: SVGSVGElement) {
+    const clone = source.cloneNode(true) as SVGSVGElement;
+    clone.setAttribute('width', String(S));
+    clone.setAttribute('height', String(S));
+    const originals = source.querySelectorAll('*');
+    clone.querySelectorAll('*').forEach((node, index) => {
+      const css = getComputedStyle(originals[index]);
+      for (const prop of ['fill', 'stroke', 'stroke-width', 'stroke-dasharray', 'opacity', 'font-size', 'font-family', 'font-weight', 'text-anchor', 'letter-spacing']) {
+        node.setAttribute(prop, css.getPropertyValue(prop));
+      }
+      node.removeAttribute('tabindex');
+    });
+    return clone;
+  }
+
   function downloadSvg() {
     if (!svgRef.current) return;
-    const clone = svgRef.current.cloneNode(true) as SVGSVGElement;
+    const clone = exportDrawing(svgRef.current);
     clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
     const style = getComputedStyle(document.documentElement);
     const bg = style.getPropertyValue('--card').trim() || BOOK_PRINT.paper;
@@ -215,7 +233,7 @@ export default function ToonoTreeView({
 
   function downloadPng() {
     if (!svgRef.current) return;
-    const clone = svgRef.current.cloneNode(true) as SVGSVGElement;
+    const clone = exportDrawing(svgRef.current);
     clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
     const style = getComputedStyle(document.documentElement);
     const bg = style.getPropertyValue('--card').trim() || BOOK_PRINT.paper;
@@ -239,6 +257,7 @@ export default function ToonoTreeView({
       }
       URL.revokeObjectURL(url);
     };
+    img.onerror = () => URL.revokeObjectURL(url);
     img.src = url;
   }
 
@@ -278,7 +297,7 @@ export default function ToonoTreeView({
         </button>
       </div>
 
-      <div className="hush-canvas">
+      <LineageCanvas focus={selectedId}>
         <svg
           ref={svgRef}
           viewBox={`0 0 ${S} ${S}`}
@@ -487,7 +506,7 @@ export default function ToonoTreeView({
             );
           })}
         </svg>
-      </div>
+      </LineageCanvas>
     </div>
   );
 }

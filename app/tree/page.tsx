@@ -31,6 +31,7 @@ import {
   TREE_NODE_HEIGHT,
   LayoutNode,
 } from '../../lib/tree-layout';
+import './tree-atlas.css';
 import { TreeDrawer } from './tree-drawer';
 import { TreeExportModal } from '../../components/tree-export-modal';
 import { PedigreeCertificateModal } from '../../components/pedigree-certificate-modal';
@@ -46,7 +47,7 @@ import ToonoTreeView from '../../components/toono-tree-view';
 import ProfilePhoto from '../../components/profile-photo';
 import { PHOTO_CHANGED_EVENT, type PhotoChange } from '../../lib/image-upload';
 import { useFocusTrap } from '../../lib/use-focus-trap';
-import { BookOpen, ChevronDown, Clock, Compass, FileBadge, GitCompare, GitFork, Layers, Link2, Maximize2, Minimize2, Network, Plus, Printer, ShieldCheck, Sun, UserPlus, Users, Wrench } from 'lucide-react';
+import { Search, TreeDeciduous, BookOpen, ChevronDown, Clock, Compass, FileBadge, GitCompare, GitFork, Layers, Link2, Maximize2, Minimize2, Network, Plus, Printer, ShieldCheck, Sun, UserPlus, Users, Wrench } from 'lucide-react';
 
 export type BloodlineMode = 'none' | 'all' | 'paternal' | 'maternal' | 'descendants';
 
@@ -445,6 +446,17 @@ function TreePageContent() {
     [tree, collapsedUnitIds, activeBranchId],
   );
 
+  const branchTree = useMemo(() => {
+    if (!tree || !activeBranchId) return tree;
+    const visible = (id: string) => layout.nodeById.has(id);
+    return {
+      ...tree,
+      persons: tree.persons.filter(person => visible(person.id)),
+      parent_child_relationships: tree.parent_child_relationships.filter(edge => visible(edge.parent_id) && visible(edge.child_id)),
+      marriages: tree.marriages.filter(pair => visible(pair.person_1_id) && visible(pair.person_2_id)),
+    };
+  }, [activeBranchId, layout, tree]);
+
   // Export ALWAYS renders the FULL tree ignoring collapse and branch filters.
   const fullExportLayout: AdvancedTreeLayout = useMemo(
     () => buildAdvancedTreeLayout(tree ?? EMPTY_TREE, { ignoreFilters: true }),
@@ -694,6 +706,11 @@ function TreePageContent() {
       el?.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' });
       return;
     }
+    const focus = document.querySelector('.tree-atlas .hush-node.is-sel');
+    if (focus) {
+      focus.scrollIntoView({ block: 'center', inline: 'center' });
+      return;
+    }
     const node = layout.nodeById.get(personId);
     if (node && scrollRef.current) {
       const container = scrollRef.current;
@@ -711,15 +728,8 @@ function TreePageContent() {
     Boolean(tree?.root_person_id) &&
     Boolean(tree?.persons.some((person) => person.id === tree.root_person_id));
 
-  useEffect(() => {
-    if (!selectedId || !tree || loading) return;
-    const frame = window.requestAnimationFrame(() => {
-      const element = document.getElementById('tree-person-' + selectedId);
-      element?.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' });
-    });
-    return () => window.cancelAnimationFrame(frame);
-  }, [loading, selectedId, tree]);
-
+  // The gold viewport handles its own scroll position. Scrolling the page
+  // here would also hide the header and override mobile drawer navigation.
   const relationCounts = useMemo(() => {
     const parents = new Map<string, number>();
     const children = new Map<string, number>();
@@ -880,6 +890,9 @@ function TreePageContent() {
   function selectPerson(personId: string) {
     if (!tree?.persons.some((person) => person.id === personId)) return;
     persistSelected(personId);
+    if (!isFullscreen && window.matchMedia('(max-width: 1020px)').matches) {
+      requestAnimationFrame(() => document.querySelector('.tree-drawer')?.scrollIntoView({ block: 'start' }));
+    }
   }
 
   function profileHref(personId: string) {
@@ -932,6 +945,8 @@ function TreePageContent() {
   }
 
   async function selectSearchResult(personId: string) {
+    setActiveBranchId(null);
+    setMobileToolsOpen(false);
     if (!familyId) return;
     setSearchPage(null);
     setSearch('');
@@ -1053,20 +1068,20 @@ function TreePageContent() {
   }
 
   return (
-    <main className="tree-page">
+    <main className="tree-page tree-atlas">
       <section className="tree-shell">
         <header className="tree-page-header">
-          <div>
-            <p className="tree-eyebrow">
-              <span className="tree-mongolian-script" style={{ fontFamily: 'Georgia, serif', color: 'var(--gold-500)', marginRight: '8px', fontSize: '13px', letterSpacing: '1px' }}>
-                ᠮᠣᠩᠭᠣᠯ ᠤᠷᠤᠭ ᠤᠨ ᠪᠢᠴᠢᠭ
-              </span>
-              ГУУЛИНГИЙНХАН · УДМЫН МОД
-            </p>
-            <h1>{family?.name ?? 'Удмын мод'}</h1>
-            <p className="tree-lede">
-              Удам, гэрлэлт, үеийн холбоосыг зөвхөн таны хандах эрхтэй бодит гэр бүлийн мэдээллээр харуулна.
-            </p>
+          <div className="atlas-title">
+            <span className="atlas-emblem" aria-hidden="true"><TreeDeciduous size={29} strokeWidth={1.4} /></span>
+            <div>
+              <h1>{family?.name ?? 'Удмын мод'}</h1>
+              <div className="atlas-census" aria-live="polite">
+                <span>{tree?.persons.length ?? 0} хүн</span>
+                <span>{tree?.marriages.length ?? 0} гэрлэлт</span>
+                {fullExportLayout.hasConfirmedRoot && <span>{fullExportLayout.generationHeaders.length} үе</span>}
+                {tree?.meta?.truncated && <span>Хэсэгчилсэн</span>}
+              </div>
+            </div>
           </div>
 
           <div className="tree-header-actions" ref={headerMenusRef}>
@@ -1174,7 +1189,7 @@ function TreePageContent() {
                           setCertificateModalOpen(true);
                         }}
                       >
-                        <FileBadge size={15} aria-hidden="true" /> Ургийн бичиг (PDF)
+                        <FileBadge size={15} aria-hidden="true" /> Ургийн батламж (PDF)
                       </button>
                       <button
                         type="button"
@@ -1308,13 +1323,6 @@ function TreePageContent() {
 
         <section className="tree-workspace" aria-label="Удмын модны ажлын хэсэг">
           <div className="tree-workspace-top">
-            <div className="tree-stats" aria-live="polite">
-              <strong>{tree?.persons.length ?? 0}</strong><span>хүн</span>
-              <i aria-hidden="true">·</i>
-              <strong>{tree?.marriages.length ?? 0}</strong><span>гэрлэлт</span>
-              {tree?.meta?.truncated ? <em>Хэсэгчлэн ачаалсан</em> : null}
-            </div>
-
             <div className="tree-controls">
               <div className="tree-segmented" role="group" aria-label="Мод харах горим">
                 <button
@@ -1323,7 +1331,7 @@ function TreePageContent() {
                   onClick={() => setViewMode('gold')}
                   title="Дээрээс доош үеэр нь харуулах сонгодог удмын мод"
                 >
-                  <GitFork size={14} aria-hidden="true" /> Алтан Мод
+                  <GitFork size={14} aria-hidden="true" /> Алтан мод
                 </button>
                 <button
                   type="button"
@@ -1339,7 +1347,7 @@ function TreePageContent() {
                   onClick={() => setViewMode('toono')}
                   title="Төвөөс цацраг хэлбэрийн тойрог мод"
                 >
-                  <Sun size={14} aria-hidden="true" /> Тооно Нархан
+                  <Sun size={14} aria-hidden="true" /> Тооно нархан
                 </button>
               </div>
 
@@ -1361,14 +1369,14 @@ function TreePageContent() {
                   aria-expanded={mobileToolsOpen}
                   onClick={() => setMobileToolsOpen((prev) => !prev)}
                 >
-                  {mobileToolsOpen ? 'Хайлт хаах ▲' : 'Хайлт & Салбар ▼'}
+                  <Search size={16} aria-hidden="true" /> {mobileToolsOpen ? 'Хайлт хаах' : 'Хайлт ба салбар'}
                 </button>
                 <button
                   type="button"
                   className={`tree-mobile-fullscreen-btn${isFullscreen ? ' is-active' : ''}`}
                   onClick={() => setIsFullscreen((prev) => !prev)}
                 >
-                  {isFullscreen ? '✕ Гарах' : '⛶ Томруулах'}
+                  {isFullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />} {isFullscreen ? 'Гарах' : 'Бүтэн дэлгэц'}
                 </button>
               </div>
             </div>
@@ -1421,7 +1429,7 @@ function TreePageContent() {
               </div>
             )}
             <label className="tree-search">
-              <span>Гэр бүлийн хүн хайх</span>
+              <Search className="atlas-search-icon" size={17} aria-hidden="true" />
               <input
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
@@ -1551,7 +1559,7 @@ function TreePageContent() {
               )}
               {viewMode === 'hush' && tree ? (
                 <HushTreeView
-                  tree={tree}
+                  tree={branchTree ?? tree}
                   selectedId={selectedId}
                   onSelect={(pid) => selectPerson(pid)}
                   canEdit={canEditFamily}
@@ -1566,7 +1574,7 @@ function TreePageContent() {
                 />
               ) : viewMode === 'toono' && tree ? (
                 <ToonoTreeView
-                  tree={tree}
+                  tree={branchTree ?? tree}
                   familyName={family?.name ?? 'Гуулингийнхан'}
                   selectedId={selectedId}
                   onSelect={(pid) => selectPerson(pid)}
@@ -1939,6 +1947,7 @@ function TreePageContent() {
               )}
 
               <TreeDrawer
+                key={selectedId}
                 familyId={familyId}
                 personId={selectedId}
                 person={selectedPerson ?? null}

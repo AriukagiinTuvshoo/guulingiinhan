@@ -1,0 +1,66 @@
+.kin-studio,.kin-wizard {
+  position:fixed; inset:0; z-index:5000; display:grid; place-items:center;
+  background:rgb(9 28 24 / .6); backdrop-filter:blur(8px); padding:16px;
+  color:var(--ui-text); font: 14px/1.5 system-ui,sans-serif;
+}
+body:has(.kin-studio,.kin-wizard){overflow:hidden}
+.kin-panel,.kin-wizard>div {
+  width:min(1080px,100%);max-height:94dvh;display:flex;flex-direction:column;
+  border-radius:22px;overflow:hidden;background:var(--ui-surface);box-shadow:0 32px 100px #05150a55;
+}
+.kin-header,.kin-footer,.kin-wizard>div>div:first-child {
+  flex:none; display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:17px 24px; border-bottom:1px solid var(--ui-border);
+}
+.kin-header h2{font:600 25px/1.25 Georgia,serif;margin:2px 0 0}
+.kin-header span{font-size:11px;letter-spacing:.16em;font-weight:700;text-transform:uppercase;color:var(--gt)}
+.kin-studio button,.kin-wizard button {cursor:pointer;min-height:44px;touch-action:manipulation}
+.kin-studio button {display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:8px 12px;border-radius:12px;border:1px solid var(--ui-border);background:var(--ui-surface);color:inherit;font:600 13px/1.3 system-ui}
+.kin-studio button:hover{border-color:var(--gt)}
+.kin-studio .kin-primary,.kin-studio button[aria-pressed=true],.kin-wizard [aria-selected=true],.kin-wizard [aria-pressed=true]{background:#125143!important;color:white!important;border-color:#125143!important}
+.kin-studio button:disabled{opacity:.5;cursor:default}
+.kin-poster-body{display:grid;min-height:0;grid-template-columns:minmax(0,1fr) 374px}
+.kin-preview{position:relative;display:grid;min-height:0;min-width:0;background:radial-gradient(ellipse at center,#ebe8dd,#cecfc4)}
+.kin-preview button{position:absolute;top:12px;right:12px;z-index:1;box-shadow:0 2px 8px #10271718}
+.kin-proof{display:flex;overflow:auto;min-height:0;padding:30px}
+.kin-proof img{margin:auto;max-width:100%;max-height:100%;box-shadow:0 14px 32px #21251d30}
+.kin-proof.enlarged img{width:145%;max-width:none;max-height:none;flex:none}
+.kin-options{padding:22px;overflow:auto;display:grid;gap:20px;align-content:start}
+.kin-options p{display:inline;margin-left:10px;font-size:12px}
+.kin-choices{display:flex;gap:5px;margin-top:8px}
+.kin-choices button{flex:1;padding:6px 4px;min-width:0}
+.kin-swatch{width:13px;height:13px;border-radius:50%;border:1px solid #bfa479}
+.kin-check{display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer}
+.kin-check input,.kin-wizard input[type=checkbox]{width:18px;height:18px;accent-color:#125143}
+.kin-footer{justify-content:end;border:0;border-top:1px solid var(--ui-border)}
+.kin-footer button{padding-inline:20px}
+.kin-error{padding:8px 18px;margin:0;color:var(--ui-danger-text)}
+.kin-wizard :is(select,input:not([type=checkbox]),textarea){width:100%;max-width:100%;min-width:0;min-height:44px;padding:9px!important;font-size:15px!important;border-radius:10px;border:1px solid var(--ui-border);background:var(--ui-surface);color:var(--ui-text)}
+.kin-wizard form>*{flex-shrink:0;min-width:0}
+.kin-wizard label{font-size:14px!important;letter-spacing:0!important;text-transform:none!important;color:var(--ui-text)!important}
+.kin-wizard [aria-pressed=true] *{color:inherit!important}
+.kin-wizard [aria-pressed=true]::after{content:"✓";position:absolute;top:7px;right:9px}
+.kin-wizard [aria-pressed]{position:relative}
+.kin-wizard form>div:last-child{position:sticky;bottom:-1px;z-index:3;background:var(--ui-surface);padding-block:12px}
+.kin-wizard form{padding-bottom:0!important}
+.kin-wizard button[type=submit]{background:#125143!important;color:white!important;border-radius:12px}
+@media(max-width:760px){
+  .kin-studio, .kin-wizard{padding:0!important;display:flex!important;align-items:end!important}
+  .kin-panel,.kin-wizard>div{max-height:96dvh!important;width:100%!important;border-radius:20px 20px 0 0!important}
+  .kin-header,.kin-footer,.kin-wizard>div>div:first-child{padding:12px 16px!important}
+  .kin-poster-body{display:block;overflow:auto;overscroll-behavior:contain}
+  .kin-proof{height:clamp(240px,38dvh,380px);padding:16px}
+  .kin-proof.enlarged{height:55dvh}
+  .kin-options{padding:16px;overflow:visible}
+  .kin-footer button{flex:auto;padding:8px 5px}
+  .kin-footer,.kin-wizard form>div:last-child{padding-bottom:calc(12px + env(safe-area-inset-bottom))!important}
+  .kin-wizard form{padding:12px 14px 0!important;gap:12px!important;overscroll-behavior:contain}
+  .kin-wizard form>div{padding-inline:8px!important}
+  .kin-wizard [role=tab]{padding:6px!important}
+  .kin-wizard :is(select,input:not([type=checkbox]),textarea){font-size:16px!important}
+  .kin-wizard .kin-roles{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+  .kin-wizard .kin-roles button{padding:10px 7px!important}
+  .kin-wizard .kin-roles button:last-child:nth-child(odd){grid-column:1/-1}
+  .kin-wizard [style*="1fr 1fr 110px"]{grid-template-columns:1fr!important}
+  .kin-wizard form>div:last-child button{padding-inline:12px!important}
+}

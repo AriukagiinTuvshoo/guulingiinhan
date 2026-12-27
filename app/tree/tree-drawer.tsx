@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { ChevronDown, Crosshair, GitCompare, UserRound } from 'lucide-react';
 import { FormEvent, useEffect, useState } from 'react';
 import {
   api,
@@ -393,7 +394,7 @@ export function TreeDrawer({
   const ageLabel = calculateAge(person.birth_date, person.death_date, person.is_alive);
 
   return (
-    <aside className="tree-drawer" aria-label={`${displayName}-ийн мэдээллийн самбар`}>
+    <aside key={person.id} className="tree-drawer" aria-label={`${displayName}-ийн мэдээллийн самбар`}>
       {/* Drawer Top Bar with Close button */}
       <div className="tree-drawer-topbar">
         <div className="tree-drawer-badge-group">
@@ -401,9 +402,9 @@ export function TreeDrawer({
             {person.gender === 'female' ? 'Эмэгтэй' : 'Эрэгтэй'}
           </span>
           {person.is_alive ? (
-            <span className="tree-drawer-alive-pill is-alive">🟢 Амьд сэрүүн</span>
+            <span className="tree-drawer-alive-pill is-alive">Амьд сэрүүн</span>
           ) : (
-            <span className="tree-drawer-alive-pill is-deceased">🕊️ Бурхан болсон</span>
+            <span className="tree-drawer-alive-pill is-deceased">Бурхан болсон</span>
           )}
           {ageLabel && <span className="tree-drawer-age-pill">{ageLabel}</span>}
         </div>
@@ -461,7 +462,7 @@ export function TreeDrawer({
           onClick={() => onOpenKinship(person.id)}
           title="Энэ хүнийг бусад гишүүнтэй ураг холбоо шалгах"
         >
-          Ураг шалгах
+          <GitCompare size={16} /> Ураг шалгах
         </button>
         <button
           type="button"
@@ -469,8 +470,18 @@ export function TreeDrawer({
           onClick={() => onCenterPerson(person.id)}
           title="Модон дээр голлуулан харуулах"
         >
-          Төвлөрөх
+          <Crosshair size={16} /> Төвлөрөх
         </button>
+        <Link
+          className="tree-action-pill is-link"
+          href={profileHref(person.id)}
+          title="Дэлгэрэнгүй профайл хуудас руу очих"
+        >
+          <UserRound size={16} /> Профайл
+        </Link>
+        {(canEdit || canEditThisPerson) && <details className="atlas-edit">
+          <summary>Засах, хүн холбох <ChevronDown size={15} aria-hidden="true" /></summary>
+          <div>
         {canEdit && (
           <>
             <button
@@ -507,13 +518,6 @@ export function TreeDrawer({
             </button>
           </>
         )}
-        <Link
-          className="tree-action-pill is-link"
-          href={profileHref(person.id)}
-          title="Дэлгэрэнгүй профайл хуудас руу очих"
-        >
-          🔗 Профайл →
-        </Link>
         {canEditThisPerson && (
           <button
             type="button"
@@ -521,7 +525,7 @@ export function TreeDrawer({
             onClick={() => setShowReparent((v) => !v)}
             title="Энэ хүний эцэг/эхийг солих эсвэл дунд үе нэмж үеийг шилжүүлэх"
           >
-            ⬆ Үе / Эцэг эх солих
+            Эцэг эх солих
           </button>
         )}
         {canEdit && (
@@ -534,6 +538,8 @@ export function TreeDrawer({
             Устгах
           </button>
         )}
+          </div>
+        </details>}
       </div>
 
       {/* Status Notifications */}
@@ -656,28 +662,28 @@ export function TreeDrawer({
           className={`tree-tab-btn ${activeTab === 'overview' ? 'is-active' : ''}`}
           onClick={() => setActiveTab('overview')}
         >
-          📜 Намтар
+          Намтар
         </button>
         <button
           type="button"
           className={`tree-tab-btn ${activeTab === 'timeline' ? 'is-active' : ''}`}
           onClick={() => setActiveTab('timeline')}
         >
-          ⏳ Он цаг ({events.length})
+          Он цаг ({events.length})
         </button>
         <button
           type="button"
           className={`tree-tab-btn ${activeTab === 'oral_history' ? 'is-active' : ''}`}
           onClick={() => setActiveTab('oral_history')}
         >
-          🎙️ Хууч яриа
+          Хууч яриа
         </button>
         <button
           type="button"
           className={`tree-tab-btn ${activeTab === 'stories' ? 'is-active' : ''}`}
           onClick={() => setActiveTab('stories')}
         >
-          📖 Түүх ({stories?.total ?? 0})
+          Түүх ({stories?.total ?? 0})
         </button>
       </nav>
 
@@ -849,7 +855,7 @@ export function TreeDrawer({
                       <div>
                         <strong>{partner ? personName(partner) : 'Хань'}</strong>
                         <span>
-                          {m.status === 'married' ? 'Одоо хамт' : m.status === 'divorced' ? 'Салсан' : 'Бэлэвсэн'}
+                          {m.status === 'married' ? 'Гэрлэсэн' : m.status === 'divorced' ? 'Салсан' : 'Бэлэвсэн'}
                           {m.start_date ? ` · ${m.start_date}` : ''}
                         </span>
                       </div>
@@ -930,7 +936,7 @@ export function TreeDrawer({
                     <p className="tree-bio-text">{biography}</p>
                   ) : (
                     <p className="tree-bio-empty">
-                      Намтар оруулаагүй байна. <em>“✏️ Засах”</em> товчоор шууд бичих эсвэл <em>“🎙️ Хууч яриа”</em> табаар тэмдэглэлээ оруулан цэгцлэх боломжтой.
+                      Намтар оруулаагүй байна. <em>“✏️ Засах”</em> товчоор шууд бичих эсвэл <em>“Хууч яриа”</em> табаар тэмдэглэлээ оруулан цэгцлэх боломжтой.
                     </p>
                   )}
                 </div>
