@@ -35,6 +35,56 @@ let csrfToken: string | null = null;
 let csrfTokenRequest: Promise<string> | null = null;
 let sharedWakePause: Promise<void> | null = null;
 
+const GET_CACHE_TTL_MS = 20_000;
+const CACHEABLE_GET_PREFIXES = [
+  '/auth/bootstrap',
+  '/auth/me',
+  '/auth/google/config',
+  '/auth/phone/config',
+  '/auth/email/config',
+  '/admin/me',
+  '/families',
+  '/announcements',
+  '/shared-lineage/',
+  '/clan/onboarding/status',
+  '/clan/onboarding/options',
+];
+
+type CacheEntry = { data: unknown; expiresAt: number };
+const getCache = new Map<string, CacheEntry>();
+const inFlightGets = new Map<string, Promise<unknown>>();
+
+function isCacheableGetPath(path: string): boolean {
+  if (
+    path.includes('/stream') ||
+    path.includes('/export') ||
+    path.includes('/chat/messages') ||
+    path.includes('/admin-access') ||
+    path.endsWith('/photo') ||
+    path.endsWith('/profile-photo')
+  ) {
+    return false;
+  }
+  return CACHEABLE_GET_PREFIXES.some(
+    (prefix) => path === prefix || path.startsWith(prefix + '/') || path.startsWith(prefix + '?'),
+  );
+}
+
+export function invalidateApiCache(prefix?: string): void {
+  if (!prefix) {
+    getCache.clear();
+    inFlightGets.clear();
+    return;
+  }
+  for (const key of getCache.keys()) {
+    if (key.startsWith(prefix)) getCache.delete(key);
+  }
+}
+
+export function primeApiCache<T>(path: string, data: T, ttlMs = GET_CACHE_TTL_MS): void {
+  getCache.set(path, { data, expiresAt: Date.now() + ttlMs });
+}
+
 function emitBackendWaking(waking: boolean, attempt = 0) {
   if (typeof window === 'undefined') return;
   window.dispatchEvent(new CustomEvent('guulingiinhan:backend-waking', { detail: { waking, attempt } }));
@@ -128,100 +178,150 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   }
   const method = (init.method ?? 'GET').toUpperCase();
   const isUnsafe = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method);
-  const canRetryColdStart =
-    method === 'GET' ||
-    method === 'HEAD' ||
-    path === '/auth/login' ||
-    path === '/auth/csrf';
-  const isRawBody = init.body instanceof FormData || init.body instanceof Blob;
-  const headers = new Headers(init.headers);
-  if (init.body && !isRawBody && !headers.has('Content-Type')) {
-    headers.set('Content-Type', 'application/json');
-  }
-  let csrfRetried = false;
-  let coldStartRetries = 0;
-  const maxColdStartRetries = canRetryColdStart ? 10 : 0;
-  while (true) {
-    if (isUnsafe) headers.set('X-CSRF-Token', await getCsrfToken());
+  const canUseGetCache = method === 'GET' && !init.headers && isCacheableGetPath(path);
 
-    let response: Response;
-    try {
-      response = await fetch(`${API_BASE}${path}`, {
-        ...init,
-        credentials: 'include',
-        headers,
-      });
-    } catch (cause) {
-      if (init.signal?.aborted) throw cause;
-      if (coldStartRetries < maxColdStartRetries) {
-        coldStartRetries += 1;
-        emitBackendWaking(true, coldStartRetries);
-        await waitSharedColdStartWindow(init.signal);
-        continue;
-      }
-      emitBackendWaking(false);
-      throw new ApiError(0, 'Холболтод асуудал гарлаа. Дахин оролдоно уу.');
+  if (isUnsafe) {
+    invalidateApiCache();
+  } else if (canUseGetCache) {
+    if (init.signal?.aborted) {
+      throw new DOMException('Aborted', 'AbortError');
     }
-    if (!response.ok) {
-      let message = 'Серверийн алдаа гарлаа. Дахин оролдоно уу.';
-      let code: string | null = null;
-      let validationMessage: string | null = null;
-      let requestId = response.headers.get('X-Request-ID');
+    const cached = getCache.get(path);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.data as T;
+    }
+    if (!init.signal) {
+      const existing = inFlightGets.get(path);
+      if (existing) {
+        return existing as Promise<T>;
+      }
+    }
+  }
+
+  const runRequest = async (): Promise<T> => {
+    const canRetryColdStart =
+      method === 'GET' ||
+      method === 'HEAD' ||
+      path === '/auth/login' ||
+      path === '/auth/csrf';
+    const isRawBody = init.body instanceof FormData || init.body instanceof Blob;
+    const headers = new Headers(init.headers);
+    if (init.body && !isRawBody && !headers.has('Content-Type')) {
+      headers.set('Content-Type', 'application/json');
+    }
+    let csrfRetried = false;
+    let coldStartRetries = 0;
+    const maxColdStartRetries = canRetryColdStart ? 10 : 0;
+    while (true) {
+      if (isUnsafe) headers.set('X-CSRF-Token', await getCsrfToken());
+
+      let response: Response;
       try {
-        const parsed: unknown = await response.json();
-        const payload = parsed && typeof parsed === 'object'
-          ? parsed as Record<string, unknown>
-          : {};
-        code = typeof payload.error_code === 'string' ? payload.error_code : null;
-        requestId = typeof payload.request_id === 'string' ? payload.request_id : requestId;
-        if (
-          (
-            response.status === 422 ||
-            response.status === 409 ||
-            (response.status === 403 && code !== 'CSRF_TOKEN_INVALID' && code !== 'CSRF_TOKEN_REQUIRED')
-          ) &&
-          typeof payload.detail === 'string' &&
-          payload.detail.length <= 300
-        ) {
-          validationMessage = payload.detail;
-        }
-        message =
-          response.status === 401 ? 'Нэвтрэх шаардлагатай.' :
-          response.status === 403 ? 'Энэ мэдээлэлд хандах эрхгүй.' :
-          response.status === 404 ? 'Мэдээлэл олдсонгүй.' :
-          response.status === 409 ? 'Энэ үйлдлийг одоогоор гүйцэтгэх боломжгүй байна.' :
-          response.status === 422 ? 'Оруулсан мэдээллээ шалгана уу.' :
-          response.status === 429 ? 'Хэт олон оролдлого. Түр хүлээгээд дахин оролдоно уу.' :
-          code === 'BACKEND_WAKING' ? 'Сервер дөнгөж асаж байна. Түр хүлээгээд дахин оролдоно уу.' :
-          response.status >= 500 ? 'Серверийн алдаа гарлаа. Дахин оролдоно уу.' :
-          typeof payload.detail === 'string' ? payload.detail : message;
-      } catch {
-        // Keep the friendly fallback message when the server sends no JSON.
-      }
-      if (
-        (isTransientGatewayStatus(response.status) || code === 'BACKEND_WAKING' || code === 'UPSTREAM_UNAVAILABLE') &&
-        coldStartRetries < maxColdStartRetries
-      ) {
-        coldStartRetries += 1;
-        emitBackendWaking(true, coldStartRetries);
-        await waitSharedColdStartWindow(init.signal);
-        continue;
-      }
-      if (coldStartRetries > 0) emitBackendWaking(false);
-      if (code === 'CSRF_TOKEN_INVALID' || code === 'CSRF_TOKEN_REQUIRED') {
-        csrfToken = null;
-        if (!csrfRetried && isUnsafe && response.status === 403) {
-          csrfRetried = true;
+        response = await fetch(`${API_BASE}${path}`, {
+          ...init,
+          credentials: 'include',
+          headers,
+        });
+      } catch (cause) {
+        if (init.signal?.aborted) throw cause;
+        if (coldStartRetries < maxColdStartRetries) {
+          coldStartRetries += 1;
+          emitBackendWaking(true, coldStartRetries);
+          await waitSharedColdStartWindow(init.signal);
           continue;
         }
+        emitBackendWaking(false);
+        throw new ApiError(0, 'Холболтод асуудал гарлаа. Дахин оролдоно уу.');
       }
-      throw new ApiError(response.status, message, code, requestId, validationMessage);
+      if (!response.ok) {
+        let message = 'Серверийн алдаа гарлаа. Дахин оролдоно уу.';
+        let code: string | null = null;
+        let validationMessage: string | null = null;
+        let requestId = response.headers.get('X-Request-ID');
+        try {
+          const parsed: unknown = await response.json();
+          const payload = parsed && typeof parsed === 'object'
+            ? parsed as Record<string, unknown>
+            : {};
+          code = typeof payload.error_code === 'string' ? payload.error_code : null;
+          requestId = typeof payload.request_id === 'string' ? payload.request_id : requestId;
+          if (
+            (
+              response.status === 422 ||
+              response.status === 409 ||
+              (response.status === 403 && code !== 'CSRF_TOKEN_INVALID' && code !== 'CSRF_TOKEN_REQUIRED')
+            ) &&
+            typeof payload.detail === 'string' &&
+            payload.detail.length <= 300
+          ) {
+            validationMessage = payload.detail;
+          }
+          message =
+            response.status === 401 ? 'Нэвтрэх шаардлагатай.' :
+            response.status === 403 ? 'Энэ мэдээлэлд хандах эрхгүй.' :
+            response.status === 404 ? 'Мэдээлэл олдсонгүй.' :
+            response.status === 409 ? 'Энэ үйлдлийг одоогоор гүйцэтгэх боломжгүй байна.' :
+            response.status === 422 ? 'Оруулсан мэдээллээ шалгана уу.' :
+            response.status === 429 ? 'Хэт олон оролдлого. Түр хүлээгээд дахин оролдоно уу.' :
+            code === 'BACKEND_WAKING' ? 'Сервер дөнгөж асаж байна. Түр хүлээгээд дахин оролдоно уу.' :
+            response.status >= 500 ? 'Серверийн алдаа гарлаа. Дахин оролдоно уу.' :
+            typeof payload.detail === 'string' ? payload.detail : message;
+        } catch {
+          // Keep the friendly fallback message when the server sends no JSON.
+        }
+        if (
+          (isTransientGatewayStatus(response.status) || code === 'BACKEND_WAKING' || code === 'UPSTREAM_UNAVAILABLE') &&
+          coldStartRetries < maxColdStartRetries
+        ) {
+          coldStartRetries += 1;
+          emitBackendWaking(true, coldStartRetries);
+          await waitSharedColdStartWindow(init.signal);
+          continue;
+        }
+        if (coldStartRetries > 0) emitBackendWaking(false);
+        if (response.status === 401) {
+          invalidateApiCache();
+        }
+        if (code === 'CSRF_TOKEN_INVALID' || code === 'CSRF_TOKEN_REQUIRED') {
+          csrfToken = null;
+          if (!csrfRetried && isUnsafe && response.status === 403) {
+            csrfRetried = true;
+            continue;
+          }
+        }
+        throw new ApiError(response.status, message, code, requestId, validationMessage);
+      }
+      if (coldStartRetries > 0) emitBackendWaking(false);
+      if (isUnsafe) {
+        invalidateApiCache();
+      }
+      if (response.status === 204) return undefined as T;
+      const json = (await response.json()) as T;
+      if (canUseGetCache && !init.signal?.aborted) {
+        primeApiCache(path, json);
+      }
+      return json;
     }
-    if (coldStartRetries > 0) emitBackendWaking(false);
-    if (response.status === 204) return undefined as T;
-    return response.json() as Promise<T>;
+  };
+
+  if (canUseGetCache && !init.signal) {
+    const promise = runRequest().finally(() => {
+      inFlightGets.delete(path);
+    });
+    inFlightGets.set(path, promise);
+    return promise;
   }
+  return runRequest();
 }
+
+export type AuthBootstrap = {
+  user: User;
+  families: Family[];
+  is_global_admin: boolean;
+  admin_role?: string | null;
+  onboarding_approved: boolean;
+  clan_family_id: string | null;
+};
 
 export type User = { id: string; email: string | null; display_name: string; person_id: string | null; profile_photo_url?: string | null };
 export type Family = { id: string; name: string; description: string | null; role: string; created_at: string };

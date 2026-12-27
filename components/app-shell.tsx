@@ -26,7 +26,7 @@ import {
 import Link from 'next/link';
 import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { ApiError, api, Family, User, PersonProfile } from '../lib/api';
+import { ApiError, api, AuthBootstrap, Family, invalidateApiCache, primeApiCache, User, PersonProfile } from '../lib/api';
 import ProfilePhoto from './profile-photo';
 import { PHOTO_CHANGED_EVENT, type PhotoChange } from '../lib/image-upload';
 import { needsExplicitFamily, resolveFamilyScope } from '../lib/family-scope';
@@ -366,21 +366,38 @@ export default function AppShell({ children }: { children: ReactNode }) {
     setFamilies([]);
     setFamilyId('');
     try {
-      const [me, familyData] = await Promise.all([
-        api<User>('/auth/me'),
-        api<Family[]>('/families'),
-      ]);
-      if (requestId !== contextRequestRef.current) return;
-      setUser(me);
-      setFamilies(familyData);
-      setContextLoaded(true);
-      void api('/admin/me')
-        .then(() => {
-          if (requestId === contextRequestRef.current) setIsGlobalAdmin(true);
-        })
-        .catch(() => {
-          if (requestId === contextRequestRef.current) setIsGlobalAdmin(false);
-        });
+      const boot = await api<AuthBootstrap>('/auth/bootstrap').catch((err: unknown) => {
+        if (err instanceof ApiError && err.status === 404) return null;
+        throw err;
+      });
+      if (boot) {
+        if (requestId !== contextRequestRef.current) return;
+        primeApiCache('/auth/me', boot.user);
+        primeApiCache('/families', boot.families);
+        for (const fam of boot.families) {
+          primeApiCache('/families/' + encodeURIComponent(fam.id), fam);
+        }
+        setUser(boot.user);
+        setFamilies(boot.families);
+        setIsGlobalAdmin(Boolean(boot.is_global_admin));
+        setContextLoaded(true);
+      } else {
+        const [me, familyData] = await Promise.all([
+          api<User>('/auth/me'),
+          api<Family[]>('/families'),
+        ]);
+        if (requestId !== contextRequestRef.current) return;
+        setUser(me);
+        setFamilies(familyData);
+        setContextLoaded(true);
+        void api('/admin/me')
+          .then(() => {
+            if (requestId === contextRequestRef.current) setIsGlobalAdmin(true);
+          })
+          .catch(() => {
+            if (requestId === contextRequestRef.current) setIsGlobalAdmin(false);
+          });
+      }
     } catch (cause) {
       if (cause instanceof ApiError && cause.status === 401) {
         setUser(null);
@@ -410,10 +427,12 @@ export default function AppShell({ children }: { children: ReactNode }) {
     let active = true;
     const refreshPhoto = (event: Event) => {
       if ((event as CustomEvent<{ endpoint?: string }>).detail?.endpoint !== '/auth/me/photo') return;
+      invalidateApiCache('/auth/');
       void api<User>('/auth/me').then(current => { if (active) setUser(current); }).catch(() => undefined);
     };
     const refreshUser = (event: Event) => {
       const updated = (event as CustomEvent<User>).detail;
+      invalidateApiCache('/auth/');
       if (updated && typeof updated.display_name === 'string') {
         if (active) setUser((prev) => (prev ? { ...prev, ...updated } : updated));
       } else {

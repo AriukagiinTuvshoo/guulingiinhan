@@ -1,4 +1,5 @@
 import vinextHandler from 'vinext/server/fetch-handler';
+import { GET as handleApiV1Proxy } from './app/api/v1/[...path]/route';
 
 const SECURITY_HEADERS: ReadonlyArray<readonly [string, string]> = [
   ['Content-Security-Policy', "frame-ancestors 'none'; object-src 'none'; base-uri 'self'"],
@@ -47,7 +48,10 @@ const worker = {
       url.hostname = 'guulingiinhan.bid';
       return Response.redirect(url.toString(), 308);
     }
-    const response = await upstream.fetch(request, env, ctx);
+    const isApiV1 = url.pathname === '/api/v1' || url.pathname.startsWith('/api/v1/');
+    const response = isApiV1
+      ? await handleApiV1Proxy(request)
+      : await upstream.fetch(request, env, ctx);
     const headers = new Headers(response.headers);
     for (const [key, value] of SECURITY_HEADERS) {
       if (!headers.has(key)) {

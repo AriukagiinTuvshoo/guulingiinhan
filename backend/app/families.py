@@ -5,7 +5,7 @@ import re
 import secrets
 from collections.abc import Sequence
 from datetime import UTC, date, datetime, timedelta
-from typing import Literal
+from typing import Literal, cast
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
@@ -722,17 +722,19 @@ def _validate_story_photos(
 
 
 def _member(db: Session, family_id: UUID, user: User, roles: set[str] | None = None):
-    member = db.scalar(
-        select(FamilyMember).where(
+    row = db.execute(
+        select(FamilyMember, Family)
+        .outerjoin(Family, Family.id == FamilyMember.family_id)
+        .where(
             FamilyMember.family_id == family_id,
             FamilyMember.user_id == user.id,
         )
-    )
-    if member is None:
+    ).first()
+    if row is None:
         raise HTTPException(status_code=403, detail="Энэ гэр бүлийн мэдээллийг харах эрхгүй.")
+    member, family = row
     if roles and member.role not in roles:
         raise HTTPException(status_code=403, detail="Энэ үйлдлийг хийх эрхгүй.")
-    family = db.get(Family, family_id)
     if family is None or family.archived_at is not None:
         raise HTTPException(status_code=404, detail="Гэр бүл олдсонгүй.")
     return member, family
@@ -829,12 +831,18 @@ def _person_in_family(db: Session, family_id: UUID, person_id: UUID) -> Person:
 
 def _assert_person_visible(db: Session, person: Person, user: User) -> None:
     if person.visibility == "private":
+        if person.created_by == user.id:
+            return
+        if user.__dict__.get("_has_cached_person_id"):
+            if user.__dict__.get("_cached_person_id") == person.id:
+                return
+            raise HTTPException(status_code=404, detail="Хүн олдсонгүй.")
         linked_to_user = db.scalar(
             select(UserPersonLink.id).where(
                 UserPersonLink.user_id == user.id, UserPersonLink.person_id == person.id
             )
         )
-        if person.created_by != user.id and linked_to_user is None:
+        if linked_to_user is None:
             raise HTTPException(status_code=404, detail="Хүн олдсонгүй.")
 
 
@@ -4033,27 +4041,77 @@ def family_tree(
 ):
     """Return an authorized bounded tree, with an explicit maximum of 1,000 people."""
     _, family = _member(db, family_id, user)
-    linked_person_id = db.scalar(
-        select(UserPersonLink.person_id)
-        .join(FamilyPerson, FamilyPerson.person_id == UserPersonLink.person_id)
-        .where(UserPersonLink.user_id == user.id, FamilyPerson.family_id == family_id)
+    if user.__dict__.get("_has_cached_person_id"):
+        own_person_id = cast(UUID | None, user.__dict__.get("_cached_person_id"))
+    else:
+        own_person_id = db.scalar(
+            select(UserPersonLink.person_id).where(UserPersonLink.user_id == user.id)
+        )
+
+    visibility_clause = (
+        or_(
+            Person.visibility != "private",
+            Person.created_by == user.id,
+            Person.id == own_person_id,
+        )
+        if own_person_id is not None
+        else or_(
+            Person.visibility != "private",
+            Person.created_by == user.id,
+        )
     )
+    bulk_limit = 2000
+    preloaded_family_rows = list(
+        db.scalars(
+            select(Person)
+            .join(FamilyPerson, FamilyPerson.person_id == Person.id)
+            .where(FamilyPerson.family_id == family_id, visibility_clause)
+            .order_by(Person.search_last_name, Person.search_first_name, Person.id)
+            .limit(bulk_limit + 1)
+        ).all()
+    )
+    use_bulk_memory = len(preloaded_family_rows) <= bulk_limit
+    visible_by_id: dict[UUID, Person] = (
+        {row.id: row for row in preloaded_family_rows} if use_bulk_memory else {}
+    )
+
+    if own_person_id is None:
+        linked_person_id: UUID | None = None
+    elif use_bulk_memory and own_person_id in visible_by_id:
+        linked_person_id = own_person_id
+    else:
+        linked_person_id = db.scalar(
+            select(FamilyPerson.person_id).where(
+                FamilyPerson.family_id == family_id,
+                FamilyPerson.person_id == own_person_id,
+            )
+        )
+
     if scope == "family":
         # The family-tree view is the current account's own branch. Shared root
         # ancestry is rendered separately from /shared-lineage and must not make
         # every root branch appear inside this household view.
         person_id = linked_person_id
     elif person_id is None:
-        person_id = family.root_person_id or linked_person_id or db.scalar(
-            select(Person.id)
-            .join(FamilyPerson, FamilyPerson.person_id == Person.id)
-            .where(
-                FamilyPerson.family_id == family_id,
-                or_(Person.visibility != "private", Person.created_by == user.id),
+        fallback_first = (
+            preloaded_family_rows[0].id
+            if use_bulk_memory and preloaded_family_rows
+            else (
+                None
+                if use_bulk_memory
+                else db.scalar(
+                    select(Person.id)
+                    .join(FamilyPerson, FamilyPerson.person_id == Person.id)
+                    .where(
+                        FamilyPerson.family_id == family_id,
+                        or_(Person.visibility != "private", Person.created_by == user.id),
+                    )
+                    .order_by(Person.search_last_name, Person.search_first_name, Person.id)
+                    .limit(1)
+                )
             )
-            .order_by(Person.search_last_name, Person.search_first_name, Person.id)
-            .limit(1)
         )
+        person_id = family.root_person_id or linked_person_id or fallback_first
     if person_id is None:
         return {
             "root_person_id": None,
@@ -4065,33 +4123,398 @@ def family_tree(
             "meta": {"depth": depth, "node_count": 0, "node_limit": node_limit, "truncated": False},
         }
 
-    root = _person_in_family(db, family_id, person_id)
-    _assert_person_visible(db, root, user)
+    if use_bulk_memory and person_id in visible_by_id:
+        root = visible_by_id[person_id]
+    else:
+        root = _person_in_family(db, family_id, person_id)
+        _assert_person_visible(db, root, user)
+
     people: dict[UUID, Person] = {root.id: root}
     parent_edges: dict[UUID, ParentChildRelationship] = {}
     marriages: dict[UUID, Marriage] = {}
-    scopes = active_guardian_scopes(db, user.id, family_id, [root.id])
-    own_person_id = db.scalar(select(UserPersonLink.person_id).where(UserPersonLink.user_id == user.id))
-    def can_traverse(person: Person) -> bool:
-        return not person_is_minor(person) or "view_profile" in scopes.get(person.id, set())
-
-    frontier = {root.id} if can_traverse(root) else set()
     truncated = False
     edge_limit = 1200
 
-    if scope == "family":
-        ancestor_frontier = {root.id}
-        descendant_frontier = {root.id}
+    if use_bulk_memory:
+        all_visible_ids = list(visible_by_id.keys())
+        minor_ids = [row.id for row in preloaded_family_rows if person_is_minor(row)]
+        scopes = (
+            active_guardian_scopes(db, user.id, family_id, minor_ids)
+            if minor_ids
+            else {}
+        )
 
-        def branch_visible_candidates(candidate_ids: set[UUID]) -> dict[UUID, Person]:
-            if not candidate_ids:
-                return {}
-            rows = list(db.scalars(
+        def can_view_person(person: Person) -> bool:
+            return not person_is_minor(person) or "view_profile" in scopes.get(person.id, set())
+
+        all_parent_rows = (
+            list(
+                db.scalars(
+                    select(ParentChildRelationship)
+                    .where(
+                        or_(
+                            ParentChildRelationship.parent_id.in_(all_visible_ids),
+                            ParentChildRelationship.child_id.in_(all_visible_ids),
+                        )
+                    )
+                    .order_by(ParentChildRelationship.id)
+                ).all()
+            )
+            if all_visible_ids and (depth > 0 or scope == "all")
+            else []
+        )
+        all_marriage_rows = (
+            list(
+                db.scalars(
+                    select(Marriage)
+                    .where(
+                        Marriage.deleted_at.is_(None),
+                        or_(
+                            Marriage.person_1_id.in_(all_visible_ids),
+                            Marriage.person_2_id.in_(all_visible_ids),
+                        ),
+                    )
+                    .order_by(*_marriage_order())
+                ).all()
+            )
+            if all_visible_ids and (depth > 0 or scope in {"all", "family"})
+            else []
+        )
+
+        if scope == "family":
+            ancestor_frontier = {root.id}
+            descendant_frontier = {root.id}
+
+            def mem_branch_candidates(candidate_ids: set[UUID]) -> dict[UUID, Person]:
+                nonlocal truncated
+                if not candidate_ids:
+                    return {}
+                rows = [row for row in preloaded_family_rows if row.id in candidate_ids]
+                if len(rows) > node_limit:
+                    truncated = True
+                    rows = rows[:node_limit]
+                return {row.id: row for row in rows if can_view_person(row)}
+
+            def mem_admit_branch(pid: UUID, allowed: dict[UUID, Person], next_ids: set[UUID]) -> bool:
+                nonlocal truncated
+                if pid in people:
+                    return True
+                person = allowed.get(pid)
+                if person is None:
+                    return False
+                if len(people) >= node_limit:
+                    truncated = True
+                    return False
+                people[pid] = person
+                next_ids.add(pid)
+                return True
+
+            for _level in range(depth):
+                if not ancestor_frontier and not descendant_frontier:
+                    break
+                ancestor_rows = (
+                    [e for e in all_parent_rows if e.child_id in ancestor_frontier][: edge_limit + 1]
+                    if ancestor_frontier
+                    else []
+                )
+                descendant_rows = (
+                    [e for e in all_parent_rows if e.parent_id in descendant_frontier][: edge_limit + 1]
+                    if descendant_frontier
+                    else []
+                )
+                if len(ancestor_rows) > edge_limit or len(descendant_rows) > edge_limit:
+                    truncated = True
+                ancestor_rows = ancestor_rows[:edge_limit]
+                descendant_rows = descendant_rows[:edge_limit]
+                candidate_ids = {e.parent_id for e in ancestor_rows} | {
+                    e.child_id for e in descendant_rows
+                }
+                allowed = mem_branch_candidates(candidate_ids - people.keys())
+                next_ancestors: set[UUID] = set()
+                next_descendants: set[UUID] = set()
+                for edge in ancestor_rows:
+                    if mem_admit_branch(edge.parent_id, allowed, next_ancestors):
+                        parent_edges[edge.id] = edge
+                for edge in descendant_rows:
+                    if mem_admit_branch(edge.child_id, allowed, next_descendants):
+                        parent_edges[edge.id] = edge
+                ancestor_frontier = next_ancestors
+                descendant_frontier = next_descendants
+
+            marriage_rows = [
+                m
+                for m in all_marriage_rows
+                if m.person_1_id in people or m.person_2_id in people
+            ][: edge_limit + 1]
+            if len(marriage_rows) > edge_limit:
+                truncated = True
+            marriage_rows = marriage_rows[:edge_limit]
+            spouse_ids = {
+                m.person_2_id if m.person_1_id in people else m.person_1_id
+                for m in marriage_rows
+            } - people.keys()
+            visible_spouses = mem_branch_candidates(spouse_ids)
+            for marriage in marriage_rows:
+                spouse_id = (
+                    marriage.person_2_id
+                    if marriage.person_1_id in people
+                    else marriage.person_1_id
+                )
+                if spouse_id in people or mem_admit_branch(spouse_id, visible_spouses, set()):
+                    marriages[marriage.id] = marriage
+
+        elif scope == "all":
+            family_rows = [row for row in preloaded_family_rows if row.id != root.id][:node_limit]
+            if len(family_rows) >= node_limit:
+                truncated = True
+                family_rows = family_rows[: node_limit - 1]
+            people.update({row.id: row for row in family_rows if can_view_person(row)})
+            visible_ids = set(people)
+            if visible_ids:
+                parent_rows = [
+                    e
+                    for e in all_parent_rows
+                    if e.parent_id in visible_ids and e.child_id in visible_ids
+                ][: edge_limit + 1]
+                marriage_rows = [
+                    m
+                    for m in all_marriage_rows
+                    if m.person_1_id in visible_ids and m.person_2_id in visible_ids
+                ][: edge_limit + 1]
+                if len(parent_rows) + len(marriage_rows) > edge_limit:
+                    truncated = True
+                for edge in parent_rows[:edge_limit]:
+                    parent_edges[edge.id] = edge
+                for marriage in marriage_rows[: max(0, edge_limit - len(parent_edges))]:
+                    marriages[marriage.id] = marriage
+
+        else:
+            frontier = {root.id} if can_view_person(root) else set()
+            visible_sorted_by_id = sorted(preloaded_family_rows, key=lambda p: p.id)
+
+            def mem_admit(pid: UUID, allowed: dict[UUID, Person], next_ids: set[UUID]) -> bool:
+                nonlocal truncated
+                if pid in people:
+                    return True
+                person = allowed.get(pid)
+                if person is None:
+                    return False
+                if len(people) >= node_limit:
+                    truncated = True
+                    return False
+                people[pid] = person
+                next_ids.add(pid)
+                return True
+
+            for _level in range(depth):
+                if not frontier:
+                    break
+                if direction == "descendants":
+                    parent_rows = [
+                        e for e in all_parent_rows if e.parent_id in frontier
+                    ][: edge_limit + 1]
+                else:
+                    parent_rows = [
+                        e
+                        for e in all_parent_rows
+                        if e.parent_id in frontier or e.child_id in frontier
+                    ][: edge_limit + 1]
+                marriage_rows = [
+                    m
+                    for m in all_marriage_rows
+                    if m.person_1_id in frontier or m.person_2_id in frontier
+                ][: edge_limit + 1]
+                if len(parent_rows) > edge_limit or len(marriage_rows) > edge_limit:
+                    truncated = True
+                parent_rows = parent_rows[:edge_limit]
+                marriage_rows = marriage_rows[:edge_limit]
+                candidate_ids = (
+                    {
+                        endpoint
+                        for edge in parent_rows
+                        for endpoint in (edge.parent_id, edge.child_id)
+                    }
+                    | {
+                        endpoint
+                        for marriage in marriage_rows
+                        for endpoint in (marriage.person_1_id, marriage.person_2_id)
+                    }
+                ) - people.keys()
+                candidate_rows = (
+                    [row for row in visible_sorted_by_id if row.id in candidate_ids][: node_limit + 1]
+                    if candidate_ids
+                    else []
+                )
+                if len(candidate_rows) > node_limit:
+                    truncated = True
+                    candidate_rows = candidate_rows[:node_limit]
+                visible_candidates = {
+                    person.id: person for person in candidate_rows if can_view_person(person)
+                }
+                next_frontier: set[UUID] = set()
+                for edge in parent_rows:
+                    if not (edge.parent_id in frontier or edge.child_id in frontier):
+                        continue
+                    if mem_admit(edge.parent_id, visible_candidates, next_frontier) and mem_admit(
+                        edge.child_id, visible_candidates, next_frontier
+                    ):
+                        parent_edges[edge.id] = edge
+                    if len(parent_edges) + len(marriages) >= edge_limit:
+                        truncated = True
+                        break
+                if len(parent_edges) + len(marriages) < edge_limit:
+                    spouse_target = set() if direction == "descendants" else next_frontier
+                    for marriage in marriage_rows:
+                        if not (marriage.person_1_id in frontier or marriage.person_2_id in frontier):
+                            continue
+                        if mem_admit(
+                            marriage.person_1_id, visible_candidates, spouse_target
+                        ) and mem_admit(marriage.person_2_id, visible_candidates, spouse_target):
+                            marriages[marriage.id] = marriage
+                        if len(parent_edges) + len(marriages) >= edge_limit:
+                            truncated = True
+                            break
+                frontier = next_frontier
+
+            if (
+                direction == "descendants"
+                and people
+                and len(parent_edges) + len(marriages) < edge_limit
+            ):
+                visible_ids = set(people)
+                co_parent_rows = [
+                    e
+                    for e in all_parent_rows
+                    if e.parent_id in visible_ids and e.child_id in visible_ids
+                ][: edge_limit + 1]
+                for edge in co_parent_rows:
+                    if edge.id not in parent_edges:
+                        if len(parent_edges) + len(marriages) >= edge_limit:
+                            truncated = True
+                            break
+                        parent_edges[edge.id] = edge
+
+        final_scopes = scopes
+    else:
+        scopes = active_guardian_scopes(db, user.id, family_id, [root.id])
+
+        def can_traverse(person: Person) -> bool:
+            return not person_is_minor(person) or "view_profile" in scopes.get(person.id, set())
+
+        frontier = {root.id} if can_traverse(root) else set()
+
+        if scope == "family":
+            ancestor_frontier = {root.id}
+            descendant_frontier = {root.id}
+
+            def branch_visible_candidates(candidate_ids: set[UUID]) -> dict[UUID, Person]:
+                if not candidate_ids:
+                    return {}
+                rows = list(db.scalars(
+                    select(Person)
+                    .join(FamilyPerson, FamilyPerson.person_id == Person.id)
+                    .where(
+                        FamilyPerson.family_id == family_id,
+                        Person.id.in_(candidate_ids),
+                        or_(
+                            Person.visibility != "private",
+                            Person.created_by == user.id,
+                            Person.id == own_person_id,
+                        ),
+                    )
+                    .order_by(Person.search_last_name, Person.search_first_name, Person.id)
+                    .limit(node_limit + 1)
+                ).all())
+                nonlocal truncated
+                if len(rows) > node_limit:
+                    truncated = True
+                    rows = rows[:node_limit]
+                candidate_scopes = active_guardian_scopes(db, user.id, family_id, [row.id for row in rows])
+                scopes.update(candidate_scopes)
+                return {
+                    row.id: row for row in rows
+                    if not person_is_minor(row) or "view_profile" in candidate_scopes.get(row.id, set())
+                }
+
+            def admit_branch_person(person_id: UUID, allowed: dict[UUID, Person], next_ids: set[UUID]) -> bool:
+                nonlocal truncated
+                if person_id in people:
+                    return True
+                person = allowed.get(person_id)
+                if person is None:
+                    return False
+                if len(people) >= node_limit:
+                    truncated = True
+                    return False
+                people[person_id] = person
+                next_ids.add(person_id)
+                return True
+
+            for _level in range(depth):
+                if not ancestor_frontier and not descendant_frontier:
+                    break
+                ancestor_rows = list(db.scalars(
+                    select(ParentChildRelationship)
+                    .where(ParentChildRelationship.child_id.in_(ancestor_frontier))
+                    .order_by(ParentChildRelationship.id)
+                    .limit(edge_limit + 1)
+                ).all()) if ancestor_frontier else []
+                descendant_rows = list(db.scalars(
+                    select(ParentChildRelationship)
+                    .where(ParentChildRelationship.parent_id.in_(descendant_frontier))
+                    .order_by(ParentChildRelationship.id)
+                    .limit(edge_limit + 1)
+                ).all()) if descendant_frontier else []
+                if len(ancestor_rows) > edge_limit or len(descendant_rows) > edge_limit:
+                    truncated = True
+                ancestor_rows = ancestor_rows[:edge_limit]
+                descendant_rows = descendant_rows[:edge_limit]
+                candidate_ids = {
+                    edge.parent_id for edge in ancestor_rows
+                } | {
+                    edge.child_id for edge in descendant_rows
+                }
+                allowed = branch_visible_candidates(candidate_ids - people.keys())
+                next_ancestors = set()
+                next_descendants = set()
+                for edge in ancestor_rows:
+                    if admit_branch_person(edge.parent_id, allowed, next_ancestors):
+                        parent_edges[edge.id] = edge
+                for edge in descendant_rows:
+                    if admit_branch_person(edge.child_id, allowed, next_descendants):
+                        parent_edges[edge.id] = edge
+                ancestor_frontier = next_ancestors
+                descendant_frontier = next_descendants
+
+            marriage_rows = list(db.scalars(
+                select(Marriage)
+                .where(
+                    Marriage.deleted_at.is_(None),
+                    or_(Marriage.person_1_id.in_(set(people)), Marriage.person_2_id.in_(set(people))),
+                )
+                .order_by(*_marriage_order())
+                .limit(edge_limit + 1)
+            ).all()) if people else []
+            if len(marriage_rows) > edge_limit:
+                truncated = True
+            marriage_rows = marriage_rows[:edge_limit]
+            spouse_ids = {
+                marriage.person_2_id if marriage.person_1_id in people else marriage.person_1_id
+                for marriage in marriage_rows
+            } - people.keys()
+            visible_spouses = branch_visible_candidates(spouse_ids)
+            for marriage in marriage_rows:
+                spouse_id = marriage.person_2_id if marriage.person_1_id in people else marriage.person_1_id
+                if spouse_id in people or admit_branch_person(spouse_id, visible_spouses, set()):
+                    marriages[marriage.id] = marriage
+            frontier = set()
+        elif scope == "all":
+            family_rows = list(db.scalars(
                 select(Person)
                 .join(FamilyPerson, FamilyPerson.person_id == Person.id)
                 .where(
                     FamilyPerson.family_id == family_id,
-                    Person.id.in_(candidate_ids),
+                    Person.id != root.id,
                     or_(
                         Person.visibility != "private",
                         Person.created_by == user.id,
@@ -4099,285 +4522,184 @@ def family_tree(
                     ),
                 )
                 .order_by(Person.search_last_name, Person.search_first_name, Person.id)
-                .limit(node_limit + 1)
+                .limit(node_limit)
             ).all())
-            nonlocal truncated
-            if len(rows) > node_limit:
+            if len(family_rows) >= node_limit:
                 truncated = True
-                rows = rows[:node_limit]
-            candidate_scopes = active_guardian_scopes(db, user.id, family_id, [row.id for row in rows])
-            scopes.update(candidate_scopes)
-            return {
-                row.id: row for row in rows
-                if not person_is_minor(row) or "view_profile" in candidate_scopes.get(row.id, set())
-            }
-
-        def admit_branch_person(person_id: UUID, allowed: dict[UUID, Person], next_ids: set[UUID]) -> bool:
-            nonlocal truncated
-            if person_id in people:
-                return True
-            person = allowed.get(person_id)
-            if person is None:
-                return False
-            if len(people) >= node_limit:
-                truncated = True
-                return False
-            people[person_id] = person
-            next_ids.add(person_id)
-            return True
+                family_rows = family_rows[:node_limit - 1]
+            scopes.update(active_guardian_scopes(db, user.id, family_id, [row.id for row in family_rows]))
+            people.update({
+                row.id: row for row in family_rows
+                if not person_is_minor(row) or "view_profile" in scopes.get(row.id, set())
+            })
+            visible_ids = set(people)
+            if visible_ids:
+                parent_rows = list(db.scalars(
+                    select(ParentChildRelationship)
+                    .where(
+                        ParentChildRelationship.parent_id.in_(visible_ids),
+                        ParentChildRelationship.child_id.in_(visible_ids),
+                    )
+                    .order_by(ParentChildRelationship.id)
+                    .limit(edge_limit + 1)
+                ).all())
+                marriage_rows = list(db.scalars(
+                    select(Marriage)
+                    .where(
+                        Marriage.deleted_at.is_(None),
+                        Marriage.person_1_id.in_(visible_ids),
+                        Marriage.person_2_id.in_(visible_ids),
+                    )
+                    .order_by(*_marriage_order())
+                    .limit(edge_limit + 1)
+                ).all())
+                if len(parent_rows) + len(marriage_rows) > edge_limit:
+                    truncated = True
+                for edge in parent_rows[:edge_limit]:
+                    parent_edges[edge.id] = edge
+                for marriage in marriage_rows[:max(0, edge_limit - len(parent_edges))]:
+                    marriages[marriage.id] = marriage
+            frontier = set()
 
         for _level in range(depth):
-            if not ancestor_frontier and not descendant_frontier:
+            if not frontier:
                 break
-            ancestor_rows = list(db.scalars(
-                select(ParentChildRelationship)
-                .where(ParentChildRelationship.child_id.in_(ancestor_frontier))
-                .order_by(ParentChildRelationship.id)
-                .limit(edge_limit + 1)
-            ).all()) if ancestor_frontier else []
-            descendant_rows = list(db.scalars(
-                select(ParentChildRelationship)
-                .where(ParentChildRelationship.parent_id.in_(descendant_frontier))
-                .order_by(ParentChildRelationship.id)
-                .limit(edge_limit + 1)
-            ).all()) if descendant_frontier else []
-            if len(ancestor_rows) > edge_limit or len(descendant_rows) > edge_limit:
+            parent_filter = (
+                ParentChildRelationship.parent_id.in_(frontier)
+                if direction == "descendants"
+                else or_(
+                    ParentChildRelationship.parent_id.in_(frontier),
+                    ParentChildRelationship.child_id.in_(frontier),
+                )
+            )
+            parent_rows = list(
+                db.scalars(
+                    select(ParentChildRelationship)
+                    .where(parent_filter)
+                    .order_by(ParentChildRelationship.id)
+                    .limit(edge_limit + 1)
+                ).all()
+            )
+            marriage_rows = list(
+                db.scalars(
+                    select(Marriage)
+                    .where(
+                        Marriage.deleted_at.is_(None),
+                        or_(Marriage.person_1_id.in_(frontier), Marriage.person_2_id.in_(frontier)),
+                    )
+                    .order_by(*_marriage_order())
+                    .limit(edge_limit + 1)
+                ).all()
+            )
+            if len(parent_rows) > edge_limit or len(marriage_rows) > edge_limit:
                 truncated = True
-            ancestor_rows = ancestor_rows[:edge_limit]
-            descendant_rows = descendant_rows[:edge_limit]
+            parent_rows = parent_rows[:edge_limit]
+            marriage_rows = marriage_rows[:edge_limit]
             candidate_ids = {
-                edge.parent_id for edge in ancestor_rows
+                endpoint
+                for edge in parent_rows
+                for endpoint in (edge.parent_id, edge.child_id)
             } | {
-                edge.child_id for edge in descendant_rows
+                endpoint
+                for marriage in marriage_rows
+                for endpoint in (marriage.person_1_id, marriage.person_2_id)
             }
-            allowed = branch_visible_candidates(candidate_ids - people.keys())
-            next_ancestors: set[UUID] = set()
-            next_descendants: set[UUID] = set()
-            for edge in ancestor_rows:
-                if admit_branch_person(edge.parent_id, allowed, next_ancestors):
-                    parent_edges[edge.id] = edge
-            for edge in descendant_rows:
-                if admit_branch_person(edge.child_id, allowed, next_descendants):
-                    parent_edges[edge.id] = edge
-            ancestor_frontier = next_ancestors
-            descendant_frontier = next_descendants
-
-        # Keep a person's active spouse next to them, without opening the spouse's
-        # unrelated ancestry or siblings in this account-scoped projection.
-        marriage_rows = list(db.scalars(
-            select(Marriage)
-            .where(
-                Marriage.deleted_at.is_(None),
-                or_(Marriage.person_1_id.in_(set(people)), Marriage.person_2_id.in_(set(people))),
-            )
-            .order_by(*_marriage_order())
-            .limit(edge_limit + 1)
-        ).all()) if people else []
-        if len(marriage_rows) > edge_limit:
-            truncated = True
-        marriage_rows = marriage_rows[:edge_limit]
-        spouse_ids = {
-            marriage.person_2_id if marriage.person_1_id in people else marriage.person_1_id
-            for marriage in marriage_rows
-        } - people.keys()
-        visible_spouses = branch_visible_candidates(spouse_ids)
-        for marriage in marriage_rows:
-            spouse_id = marriage.person_2_id if marriage.person_1_id in people else marriage.person_1_id
-            if spouse_id in people or admit_branch_person(spouse_id, visible_spouses, set()):
-                marriages[marriage.id] = marriage
-        frontier = set()
-    elif scope == "all":
-        family_rows = list(db.scalars(
-            select(Person)
-            .join(FamilyPerson, FamilyPerson.person_id == Person.id)
-            .where(
-                FamilyPerson.family_id == family_id,
-                Person.id != root.id,
-                or_(
-                    Person.visibility != "private",
-                    Person.created_by == user.id,
-                    Person.id == own_person_id,
-                ),
-            )
-            .order_by(Person.search_last_name, Person.search_first_name, Person.id)
-            .limit(node_limit)
-        ).all())
-        if len(family_rows) >= node_limit:
-            truncated = True
-            family_rows = family_rows[:node_limit - 1]
-        scopes.update(active_guardian_scopes(db, user.id, family_id, [row.id for row in family_rows]))
-        people.update({
-            row.id: row for row in family_rows
-            if not person_is_minor(row) or "view_profile" in scopes.get(row.id, set())
-        })
-        visible_ids = set(people)
-        if visible_ids:
-            parent_rows = list(db.scalars(
-                select(ParentChildRelationship)
-                .where(
-                    ParentChildRelationship.parent_id.in_(visible_ids),
-                    ParentChildRelationship.child_id.in_(visible_ids),
-                )
-                .order_by(ParentChildRelationship.id)
-                .limit(edge_limit + 1)
-            ).all())
-            marriage_rows = list(db.scalars(
-                select(Marriage)
-                .where(
-                    Marriage.deleted_at.is_(None),
-                    Marriage.person_1_id.in_(visible_ids),
-                    Marriage.person_2_id.in_(visible_ids),
-                )
-                .order_by(*_marriage_order())
-                .limit(edge_limit + 1)
-            ).all())
-            if len(parent_rows) + len(marriage_rows) > edge_limit:
+            candidate_ids -= people.keys()
+            candidate_rows = list(
+                db.scalars(
+                    select(Person)
+                    .join(FamilyPerson, FamilyPerson.person_id == Person.id)
+                    .where(
+                        FamilyPerson.family_id == family_id,
+                        Person.id.in_(candidate_ids),
+                        or_(
+                            Person.visibility != "private",
+                            Person.created_by == user.id,
+                            Person.id == own_person_id,
+                        ),
+                    )
+                    .order_by(Person.id)
+                    .limit(node_limit + 1)
+                ).all()
+            ) if candidate_ids else []
+            if len(candidate_rows) > node_limit:
                 truncated = True
-            for edge in parent_rows[:edge_limit]:
-                parent_edges[edge.id] = edge
-            for marriage in marriage_rows[:max(0, edge_limit - len(parent_edges))]:
-                marriages[marriage.id] = marriage
-        frontier = set()
-
-    for _level in range(depth):
-        if not frontier:
-            break
-        parent_filter = (
-            ParentChildRelationship.parent_id.in_(frontier)
-            if direction == "descendants"
-            else or_(
-                ParentChildRelationship.parent_id.in_(frontier),
-                ParentChildRelationship.child_id.in_(frontier),
+                candidate_rows = candidate_rows[:node_limit]
+            candidate_scopes = active_guardian_scopes(
+                db, user.id, family_id, [person.id for person in candidate_rows]
             )
-        )
-        parent_rows = list(
-            db.scalars(
-                select(ParentChildRelationship)
-                .where(parent_filter)
-                .order_by(ParentChildRelationship.id)
-                .limit(edge_limit + 1)
-            ).all()
-        )
-        marriage_rows = list(
-            db.scalars(
-                select(Marriage)
-                .where(
-                    Marriage.deleted_at.is_(None),
-                    or_(Marriage.person_1_id.in_(frontier), Marriage.person_2_id.in_(frontier)),
-                )
-                .order_by(*_marriage_order())
-                .limit(edge_limit + 1)
-            ).all()
-        )
-        if len(parent_rows) > edge_limit or len(marriage_rows) > edge_limit:
-            truncated = True
-        parent_rows = parent_rows[:edge_limit]
-        marriage_rows = marriage_rows[:edge_limit]
-        candidate_ids = {
-            endpoint
-            for edge in parent_rows
-            for endpoint in (edge.parent_id, edge.child_id)
-        } | {
-            endpoint
-            for marriage in marriage_rows
-            for endpoint in (marriage.person_1_id, marriage.person_2_id)
-        }
-        candidate_ids -= people.keys()
-        candidate_rows = list(
-            db.scalars(
-                select(Person)
-                .join(FamilyPerson, FamilyPerson.person_id == Person.id)
-                .where(
-                    FamilyPerson.family_id == family_id,
-                    Person.id.in_(candidate_ids),
-                    or_(
-                        Person.visibility != "private",
-                        Person.created_by == user.id,
-                        Person.id == own_person_id,
-                    ),
-                )
-                .order_by(Person.id)
-                .limit(node_limit + 1)
-            ).all()
-        ) if candidate_ids else []
-        if len(candidate_rows) > node_limit:
-            truncated = True
-            candidate_rows = candidate_rows[:node_limit]
-        candidate_scopes = active_guardian_scopes(
-            db, user.id, family_id, [person.id for person in candidate_rows]
-        )
-        scopes.update(candidate_scopes)
-        visible_candidates = {
-            person.id: person
-            for person in candidate_rows
-            if not person_is_minor(person)
-            or "view_profile" in candidate_scopes.get(person.id, set())
-        }
-        next_frontier: set[UUID] = set()
+            scopes.update(candidate_scopes)
+            visible_candidates = {
+                person.id: person
+                for person in candidate_rows
+                if not person_is_minor(person)
+                or "view_profile" in candidate_scopes.get(person.id, set())
+            }
+            next_frontier = set()
 
-        def admit(
-            person_id: UUID,
-            allowed: dict[UUID, Person],
-            next_ids: set[UUID],
-        ) -> bool:
-            nonlocal truncated
-            if person_id in people:
+            def admit(
+                person_id: UUID,
+                allowed: dict[UUID, Person],
+                next_ids: set[UUID],
+            ) -> bool:
+                nonlocal truncated
+                if person_id in people:
+                    return True
+                person = allowed.get(person_id)
+                if person is None:
+                    return False
+                if len(people) >= node_limit:
+                    truncated = True
+                    return False
+                people[person_id] = person
+                next_ids.add(person_id)
                 return True
-            person = allowed.get(person_id)
-            if person is None:
-                return False
-            if len(people) >= node_limit:
-                truncated = True
-                return False
-            people[person_id] = person
-            next_ids.add(person_id)
-            return True
 
-        for edge in parent_rows:
-            if not (edge.parent_id in frontier or edge.child_id in frontier):
-                continue
-            if admit(edge.parent_id, visible_candidates, next_frontier) and admit(
-                edge.child_id, visible_candidates, next_frontier
-            ):
-                parent_edges[edge.id] = edge
-            if len(parent_edges) + len(marriages) >= edge_limit:
-                truncated = True
-                break
-        if len(parent_edges) + len(marriages) < edge_limit:
-            spouse_target = set() if direction == "descendants" else next_frontier
-            for marriage in marriage_rows:
-                if not (marriage.person_1_id in frontier or marriage.person_2_id in frontier):
+            for edge in parent_rows:
+                if not (edge.parent_id in frontier or edge.child_id in frontier):
                     continue
-                if admit(marriage.person_1_id, visible_candidates, spouse_target) and admit(
-                    marriage.person_2_id, visible_candidates, spouse_target
+                if admit(edge.parent_id, visible_candidates, next_frontier) and admit(
+                    edge.child_id, visible_candidates, next_frontier
                 ):
-                    marriages[marriage.id] = marriage
+                    parent_edges[edge.id] = edge
                 if len(parent_edges) + len(marriages) >= edge_limit:
                     truncated = True
                     break
-        frontier = next_frontier
+            if len(parent_edges) + len(marriages) < edge_limit:
+                spouse_target = set() if direction == "descendants" else next_frontier
+                for marriage in marriage_rows:
+                    if not (marriage.person_1_id in frontier or marriage.person_2_id in frontier):
+                        continue
+                    if admit(marriage.person_1_id, visible_candidates, spouse_target) and admit(
+                        marriage.person_2_id, visible_candidates, spouse_target
+                    ):
+                        marriages[marriage.id] = marriage
+                    if len(parent_edges) + len(marriages) >= edge_limit:
+                        truncated = True
+                        break
+            frontier = next_frontier
 
-    if direction == "descendants" and scope == "context" and people and len(parent_edges) + len(marriages) < edge_limit:
-        visible_ids = set(people)
-        co_parent_rows = list(
-            db.scalars(
-                select(ParentChildRelationship)
-                .where(
-                    ParentChildRelationship.parent_id.in_(visible_ids),
-                    ParentChildRelationship.child_id.in_(visible_ids),
-                )
-                .order_by(ParentChildRelationship.id)
-                .limit(edge_limit + 1)
-            ).all()
-        )
-        for edge in co_parent_rows:
-            if edge.id not in parent_edges:
-                if len(parent_edges) + len(marriages) >= edge_limit:
-                    truncated = True
-                    break
-                parent_edges[edge.id] = edge
+        if direction == "descendants" and scope == "context" and people and len(parent_edges) + len(marriages) < edge_limit:
+            visible_ids = set(people)
+            co_parent_rows = list(
+                db.scalars(
+                    select(ParentChildRelationship)
+                    .where(
+                        ParentChildRelationship.parent_id.in_(visible_ids),
+                        ParentChildRelationship.child_id.in_(visible_ids),
+                    )
+                    .order_by(ParentChildRelationship.id)
+                    .limit(edge_limit + 1)
+                ).all()
+            )
+            for edge in co_parent_rows:
+                if edge.id not in parent_edges:
+                    if len(parent_edges) + len(marriages) >= edge_limit:
+                        truncated = True
+                        break
+                    parent_edges[edge.id] = edge
 
-    final_scopes = active_guardian_scopes(db, user.id, family_id, list(people))
+        final_scopes = active_guardian_scopes(db, user.id, family_id, list(people))
     assignment_rows = db.execute(
         select(PersonLineageAssignment, Lineage, Branch)
         .join(Lineage, Lineage.id == PersonLineageAssignment.lineage_id)

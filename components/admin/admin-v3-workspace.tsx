@@ -448,9 +448,9 @@ export default function AdminV3Workspace() {
     };
   }, []);
 
-  // Verify Global Admin identity + load families, pending root connections, onboarding requests, donation info, and admin accounts
+  // Verify Global Admin identity + load primary badge counts first, then hydrate secondary tabs without starving DB pool
   const refreshGlobalAdminData = useCallback(async (role: string) => {
-    const [conns, onboardReqs, adminsList, usersList, famsList, sysAudits, donationInfo, mergeCand] = await Promise.all([
+    const [conns, onboardReqs] = await Promise.all([
       api<PendingRootConnection[]>('/admin/shared-lineage/connections?status=pending').catch(() => null),
       api<GuidedOnboardingRequest[]>('/admin/clan/onboarding/requests?status=pending')
         .then((rows) => {
@@ -461,32 +461,38 @@ export default function AdminV3Workspace() {
           if (err instanceof ApiError && err.status === 404) setOnboardingApiAvailable(false);
           return null;
         }),
-      role === 'SUPER_ADMIN' ? api<GlobalAdminAccount[]>('/admin/admins').catch(() => []) : Promise.resolve([]),
-      role === 'SUPER_ADMIN' ? api<GlobalUserRow[]>('/admin/users?limit=50').catch(() => []) : Promise.resolve([]),
-      role === 'SUPER_ADMIN' ? api<GlobalFamilyRow[]>('/admin/families?limit=50').catch(() => []) : Promise.resolve([]),
-      role === 'SUPER_ADMIN'
-        ? api<(AuditEntry & { actor_name?: string })[]>('/admin/audit?limit=15').catch(() => [])
-        : Promise.resolve([]),
-      role === 'SUPER_ADMIN'
-        ? api<{
-            title?: string;
-            purpose?: string;
-            bank_name?: string;
-            account_name?: string;
-            account_number?: string;
-            currency?: string;
-            qr_image_url?: string | null;
-            is_published?: boolean;
-          } | null>('/admin/shared-lineage/donation-info').catch(() => null)
-        : Promise.resolve(null),
-      role === 'SUPER_ADMIN'
-        ? api<MergeCandidatesData>('/admin/clan/onboarding/merge-candidates').catch(() => null)
-        : Promise.resolve(null),
     ]);
     const loaded = Array.isArray(conns) && Array.isArray(onboardReqs);
     setRequestsReady(loaded);
     setPendingConnections(Array.isArray(conns) ? conns : []);
     setOnboardingRequests(Array.isArray(onboardReqs) ? onboardReqs : []);
+
+    if (role !== 'SUPER_ADMIN') {
+      setGlobalAdmins([]);
+      setGlobalUsers([]);
+      setGlobalFamilies([]);
+      setSystemAudits([]);
+      setMergeCandidates(null);
+      return;
+    }
+
+    const [adminsList, usersList, famsList, sysAudits, donationInfo, mergeCand] = await Promise.all([
+      api<GlobalAdminAccount[]>('/admin/admins').catch(() => []),
+      api<GlobalUserRow[]>('/admin/users?limit=50').catch(() => []),
+      api<GlobalFamilyRow[]>('/admin/families?limit=50').catch(() => []),
+      api<(AuditEntry & { actor_name?: string })[]>('/admin/audit?limit=15').catch(() => []),
+      api<{
+        title?: string;
+        purpose?: string;
+        bank_name?: string;
+        account_name?: string;
+        account_number?: string;
+        currency?: string;
+        qr_image_url?: string | null;
+        is_published?: boolean;
+      } | null>('/admin/shared-lineage/donation-info').catch(() => null),
+      api<MergeCandidatesData>('/admin/clan/onboarding/merge-candidates').catch(() => null),
+    ]);
     setGlobalAdmins(Array.isArray(adminsList) ? adminsList : []);
     setGlobalUsers(Array.isArray(usersList) ? usersList : []);
     setGlobalFamilies(Array.isArray(famsList) ? famsList : []);
@@ -524,14 +530,14 @@ export default function AdminV3Workspace() {
 
   useEffect(() => {
     let active = true;
-    api<{ id: string; email?: string | null; role: string }>('/admin/me')
-      .then(async (me) => {
+    Promise.all([
+      api<{ id: string; email?: string | null; role: string }>('/admin/me'),
+      api<Family[]>('/families').catch(() => [] as Family[]),
+    ])
+      .then(([me, list]) => {
         if (!active) return;
         setAdminIdentity(me);
         setAdminGateChecked(true);
-        void refreshGlobalAdminData(me.role);
-        const list = await api<Family[]>('/families');
-        if (!active) return;
         setFamilies(list);
         const paramFam =
           typeof window !== 'undefined'
@@ -539,7 +545,10 @@ export default function AdminV3Workspace() {
             : '';
         const chosen = list.find((f) => f.id === paramFam)?.id ?? list[0]?.id ?? '';
         setFamilyId(chosen);
-        if (!chosen) setLoading(false);
+        if (!chosen) {
+          setLoading(false);
+          void refreshGlobalAdminData(me.role);
+        }
       })
       .catch((cause) => {
         if (!active) return;
@@ -581,20 +590,18 @@ export default function AdminV3Workspace() {
     [familyId],
   );
 
-  // Only apply the newest family response.
-  const refreshFamilyData = useCallback(async (fid: string) => {
+  // Only apply the newest family response. Load Overview core data first for fast paint, then hydrate secondary tabs.
+  const refreshFamilyData = useCallback(async (fid: string, adminRole?: string) => {
     if (!fid) return;
     const revision = ++loadRevision.current;
     setLoading(true);
     setError('');
     try {
-      const [ppl, tr, mems, logs, trshPage, invs] = await Promise.all([
+      const [ppl, tr, mems, logs] = await Promise.all([
         api<Person[]>(`/families/${encodeURIComponent(fid)}/persons`).catch(() => null),
         api<TreeData>(`/families/${encodeURIComponent(fid)}/tree?depth=9`).catch(() => null),
         api<MemberRow[]>(`/families/${encodeURIComponent(fid)}/members`).catch(() => null),
         api<AuditEntry[]>(`/families/${encodeURIComponent(fid)}/audit`).catch(() => null),
-        api<TrashPageData>(`/families/${encodeURIComponent(fid)}/trash?page=1&page_size=25`).catch(() => ({ items: [], total: 0 })),
-        api<InvitationRow[]>(`/families/${encodeURIComponent(fid)}/invitations`).catch(() => []),
       ]);
       if (revision !== loadRevision.current) return;
       setFamilyUnavailable(!ppl || !tr || !mems);
@@ -603,18 +610,29 @@ export default function AdminV3Workspace() {
       setTree(tr);
       setMembers(Array.isArray(mems) ? mems : []);
       setAudits(Array.isArray(logs) ? logs : []);
-      setTrashItems(Array.isArray(trshPage?.items) ? trshPage.items : []);
-      setInvitations(Array.isArray(invs) ? invs : []);
+      setLoading(false);
+
+      const roleToLoad = adminRole ?? adminIdentity?.role;
+      void Promise.all([
+        api<TrashPageData>(`/families/${encodeURIComponent(fid)}/trash?page=1&page_size=25`).catch(() => ({ items: [], total: 0 })),
+        api<InvitationRow[]>(`/families/${encodeURIComponent(fid)}/invitations`).catch(() => []),
+        roleToLoad ? refreshGlobalAdminData(roleToLoad) : Promise.resolve(),
+      ]).then(([trshPage, invs]) => {
+        if (revision !== loadRevision.current) return;
+        setTrashItems(Array.isArray(trshPage?.items) ? trshPage.items : []);
+        setInvitations(Array.isArray(invs) ? invs : []);
+      });
     } catch {
-      if (revision === loadRevision.current) setFamilyUnavailable(true);
-    } finally {
-      if (revision === loadRevision.current) setLoading(false);
+      if (revision === loadRevision.current) {
+        setFamilyUnavailable(true);
+        setLoading(false);
+      }
     }
-  }, []);
+  }, [adminIdentity?.role, refreshGlobalAdminData]);
 
   useEffect(() => {
-    if (familyId) void refreshFamilyData(familyId);
-  }, [familyId, refreshFamilyData]);
+    if (familyId) void refreshFamilyData(familyId, adminIdentity?.role);
+  }, [familyId, adminIdentity?.role, refreshFamilyData]);
 
   const currentFamily = useMemo(
     () => families.find((f) => f.id === familyId) ?? null,

@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 
 from app.admin import AdminRole, require_super_admin
 from app.auth import _password_hash as hash_password
-from app.auth import get_current_user, normalize_email
+from app.auth import _user_output, get_current_user, normalize_email
 from app.db import get_db
 from app.models import (
     AdminGrant,
@@ -127,19 +127,25 @@ class ClanFamilyMergeInput(BaseModel):
 
 def _resolve_clan_family_and_root(db: Session) -> tuple[Family | None, UUID | None]:
     """Find the primary unified clan family and its top-most founding ancestor."""
+    joined = db.execute(
+        select(Family, SharedAncestry.root_person_id)
+        .join(FamilyPerson, FamilyPerson.family_id == Family.id)
+        .join(SharedAncestry, SharedAncestry.root_person_id == FamilyPerson.person_id)
+        .where(SharedAncestry.id == 1, Family.archived_at.is_(None))
+        .limit(1)
+    ).first()
+    if joined is not None:
+        family, root_pid = joined
+        return family, root_pid or family.root_person_id
+
     shared = db.get(SharedAncestry, 1)
     root_pid = shared.root_person_id if shared and shared.root_person_id else None
-    family: Family | None = None
-    if root_pid:
-        fp = db.scalar(select(FamilyPerson).where(FamilyPerson.person_id == root_pid))
-        if fp:
-            family = db.get(Family, fp.family_id)
-    if family is None or family.archived_at is not None:
-        family = db.scalar(
-            select(Family)
-            .where(Family.archived_at.is_(None))
-            .order_by(Family.created_at, Family.id)
-        )
+    family = db.scalar(
+        select(Family)
+        .where(Family.archived_at.is_(None))
+        .order_by(Family.created_at, Family.id)
+        .limit(1)
+    )
     if family and root_pid is None:
         root_pid = family.root_person_id
     return family, root_pid
@@ -192,41 +198,50 @@ def get_onboarding_status(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    is_admin = db.get(AdminGrant, user.id) is not None
-    member_family_ids = db.scalars(
-        select(FamilyMember.family_id)
-        .join(Family, Family.id == FamilyMember.family_id)
+    grant = db.get(AdminGrant, user.id)
+    is_admin = grant is not None
+    family_rows = db.execute(
+        select(Family, FamilyMember.role)
+        .join(FamilyMember, FamilyMember.family_id == Family.id)
         .where(FamilyMember.user_id == user.id, Family.archived_at.is_(None))
+        .order_by(Family.created_at)
     ).all()
     clan_family, _ = _resolve_clan_family_and_root(db)
     is_clan_reviewer = is_admin
     if not is_clan_reviewer and clan_family is not None:
-        clan_member = db.scalar(
-            select(FamilyMember).where(
-                FamilyMember.family_id == clan_family.id,
-                FamilyMember.user_id == user.id,
-            )
+        clan_role = next((role for f, role in family_rows if f.id == clan_family.id), None)
+        is_clan_reviewer = bool(clan_role in {"owner", "editor"})
+
+    join_requests = db.scalars(
+        select(TreeJoinRequest)
+        .where(
+            TreeJoinRequest.user_id == user.id,
+            TreeJoinRequest.status.in_(("pending", "rejected")),
         )
-        is_clan_reviewer = bool(clan_member and clan_member.role in {"owner", "editor"})
-
-    pending = db.scalar(
-        select(TreeJoinRequest)
-        .where(TreeJoinRequest.user_id == user.id, TreeJoinRequest.status == "pending")
         .order_by(TreeJoinRequest.created_at.desc())
-    )
-    rejected = db.scalar(
-        select(TreeJoinRequest)
-        .where(TreeJoinRequest.user_id == user.id, TreeJoinRequest.status == "rejected")
-        .order_by(TreeJoinRequest.created_at.desc())
-    )
+    ).all()
+    pending = next((r for r in join_requests if r.status == "pending"), None)
+    rejected = next((r for r in join_requests if r.status == "rejected"), None)
 
-    approved = bool(is_admin or len(member_family_ids) > 0)
+    approved = bool(is_admin or len(family_rows) > 0)
     return {
         "approved": approved,
         "is_admin": is_admin,
+        "admin_role": grant.role if grant is not None else None,
         "can_review": is_clan_reviewer,
         "clan_family_id": str(clan_family.id) if clan_family else None,
         "clan_family_name": clan_family.name if clan_family else "Гуулингийнхан",
+        "user": _user_output(db, user).model_dump(mode="json"),
+        "families": [
+            {
+                "id": str(f.id),
+                "name": f.name,
+                "description": f.description,
+                "role": role,
+                "created_at": f.created_at.isoformat(),
+            }
+            for f, role in family_rows
+        ],
         "pending_request": (
             {
                 "id": str(pending.id),

@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { FormEvent, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ArrowRight, Eye, EyeOff, Mail, Smartphone } from 'lucide-react';
-import { API_BASE, ApiError, api, User, warmCsrfToken } from '../../lib/api';
+import { API_BASE, ApiError, api, AuthBootstrap, Family, primeApiCache, User, warmCsrfToken } from '../../lib/api';
 import LivingTreeAuthPortal from '../../components/living-tree-auth-portal';
 
 
@@ -59,7 +59,7 @@ export default function LoginPage() {
     }
   }, []);
 
-  async function moveToApp() {
+  async function moveToApp(loggedInUser?: User) {
     let invite = new URLSearchParams(window.location.hash.slice(1)).get('invite') || pendingInvite;
     if (!invite) {
       try { invite = window.sessionStorage.getItem('guulin_pending_invite') || ''; } catch { /* ignore */ }
@@ -71,12 +71,45 @@ export default function LoginPage() {
     }
     const status = await api<{
       is_admin?: boolean;
+      admin_role?: string | null;
       approved: boolean;
       clan_family_id: string | null;
+      user?: User;
+      families?: Family[];
     }>('/clan/onboarding/status').catch(() => null);
+
+    const resolvedUser = status?.user ?? loggedInUser ?? null;
+    if (resolvedUser) {
+      primeApiCache('/auth/me', resolvedUser);
+    }
+    if (Array.isArray(status?.families)) {
+      primeApiCache('/families', status.families);
+      for (const fam of status.families) {
+        primeApiCache('/families/' + encodeURIComponent(fam.id), fam);
+      }
+    }
+    if (resolvedUser && Array.isArray(status?.families) && typeof status?.is_admin === 'boolean') {
+      const bootPayload: AuthBootstrap = {
+        user: resolvedUser,
+        families: status.families,
+        is_global_admin: status.is_admin,
+        admin_role: status.admin_role ?? null,
+        onboarding_approved: status.approved,
+        clan_family_id: status.clan_family_id,
+      };
+      primeApiCache('/auth/bootstrap', bootPayload);
+    }
+
     // Older or unavailable status handlers may omit the admin flag.
     const isAdmin = status?.is_admin ?? await api('/admin/me').then(() => true, () => false);
     if (isAdmin) {
+      if (resolvedUser && status?.admin_role) {
+        primeApiCache('/admin/me', {
+          id: resolvedUser.id,
+          email: resolvedUser.email,
+          role: status.admin_role,
+        });
+      }
       router.replace('/admin');
       return;
     }
@@ -114,10 +147,11 @@ export default function LoginPage() {
       setNotice('Нэвтрэх хүсэлт үргэлжилж байна. Түр хүлээнэ үү…');
     }, 4000);
     try {
-      await api<User>('/auth/login', { method: 'POST', body: JSON.stringify({ identifier, password: values.get('password') }) });
+      const loggedInUser = await api<User>('/auth/login', { method: 'POST', body: JSON.stringify({ identifier, password: values.get('password') }) });
+      primeApiCache('/auth/me', loggedInUser);
       window.clearTimeout(wakeTimer);
       setNotice('');
-      await moveToApp();
+      await moveToApp(loggedInUser);
     } catch (cause) {
       window.clearTimeout(wakeTimer);
       setNotice('');
@@ -220,7 +254,12 @@ export default function LoginPage() {
         </div>
         <label htmlFor="login-password">Нууц үг</label>
         <div className="authv2-password">
-          <input id="login-password" name="password" onFocus={() => { void import('../../components/app-shell').catch(() => undefined); }} type={showPassword ? 'text' : 'password'} autoComplete="current-password" required maxLength={128} aria-invalid={Boolean(error)} aria-describedby={error ? 'login-error' : undefined} />
+          <input id="login-password" name="password" onFocus={() => {
+            warmCsrfToken();
+            void import('../../components/app-shell').catch(() => undefined);
+            void import('../tree/page').catch(() => undefined);
+            void import('../admin/page').catch(() => undefined);
+          }} type={showPassword ? 'text' : 'password'} autoComplete="current-password" required maxLength={128} aria-invalid={Boolean(error)} aria-describedby={error ? 'login-error' : undefined} />
           <button type="button" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? 'Нууц үгийг нуух' : 'Нууц үгийг харуулах'}>
             {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
           </button>

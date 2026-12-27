@@ -138,6 +138,19 @@ def test_guided_clan_onboarding_approve_auto_account_permissions_and_ban(client,
 
     # SUPER_ADMIN deletes/archives a test family
     _login(client, "master@example.com")
+    boot_admin = client.get("/api/v1/auth/bootstrap")
+    assert boot_admin.status_code == 200
+    boot_admin_json = boot_admin.json()
+    assert boot_admin_json["is_global_admin"] is True
+    assert boot_admin_json["admin_role"] == "SUPER_ADMIN"
+    assert boot_admin_json["onboarding_approved"] is True
+    assert any(f["id"] == fid for f in boot_admin_json["families"])
+
+    st_admin = client.get("/api/v1/clan/onboarding/status").json()
+    assert st_admin["admin_role"] == "SUPER_ADMIN"
+    assert st_admin["user"]["email"] == "master@example.com"
+    assert any(f["id"] == fid for f in st_admin["families"])
+
     test_fam = client.post("/api/v1/families", json={"name": "BATAA turshilt 1"}).json()
     del_fam = client.delete(f"/api/v1/admin/families/{test_fam['id']}")
     assert del_fam.status_code == 204

@@ -39,20 +39,26 @@ from app.email import (
 )
 from app.identity import email_is_registered, find_email_user, normalize_email, normalize_phone
 from app.models import (
+    AdminGrant,
     AuditLog,
     EmailVerificationToken,
+    Family,
+    FamilyMember,
+    FamilyPerson,
     IdentityLinkRequest,
     LoginIdentity,
     LoginThrottle,
     PasswordResetToken,
+    Person,
     PhoneOtpChallenge,
+    SharedAncestry,
     User,
     UserPersonLink,
     UserSession,
 )
 from app.observability import request_id_context
 from app.oidc import ISSUER, GoogleOIDCProvider, OIDCError
-from app.privacy import user_linked_person_is_minor
+from app.privacy import is_minor, user_linked_person_is_minor
 from app.sms import SmsProvider, get_sms_provider
 
 router = APIRouter(prefix="/auth", tags=["authentication"])
@@ -315,9 +321,12 @@ def _normalized_ip(request: Request) -> str:
         return "unknown"
 
 
-def _consume_otp_rate(db: Session, kind: str, value: str, limit: int) -> bool:
+def _consume_otp_rate(
+    db: Session, kind: str, value: str, limit: int, *, commit: bool = True
+) -> bool:
     now = datetime.now(UTC)
-    db.execute(delete(LoginThrottle).where(LoginThrottle.window_started < now - timedelta(days=7)))
+    if secrets.randbelow(32) == 0:
+        db.execute(delete(LoginThrottle).where(LoginThrottle.window_started < now - timedelta(days=7)))
     key = _otp_rate_key(kind, value)
     table = cast(Table, LoginThrottle.__table__)
     dialect = db.get_bind().dialect.name
@@ -332,8 +341,42 @@ def _consume_otp_rate(db: Session, kind: str, value: str, limit: int) -> bool:
         },
     ).returning(table.c.attempts)
     attempts = db.execute(upsert).scalar_one()
-    db.commit()
+    if commit:
+        db.commit()
     return attempts <= limit
+
+
+def _consume_login_throttles(
+    db: Session, ip: str, identifier: str, client_host: str
+) -> tuple[bool, int, str]:
+    """Batch all 3 password-login rate buckets into a single SQL round-trip."""
+    now = datetime.now(UTC)
+    if secrets.randbelow(32) == 0:
+        db.execute(delete(LoginThrottle).where(LoginThrottle.window_started < now - timedelta(days=7)))
+    ip_key = _otp_rate_key("password-login-ip", ip)
+    id_key = _otp_rate_key("password-login-identifier", identifier)
+    pair_key = hashlib.sha256(f"{identifier}\0{client_host}".encode()).hexdigest()
+    table = cast(Table, LoginThrottle.__table__)
+    dialect = db.get_bind().dialect.name
+    insert = pg_insert if dialect == "postgresql" else sqlite_insert
+    statement = insert(table).values(
+        [
+            {"key_hash": ip_key, "window_started": now, "attempts": 1},
+            {"key_hash": id_key, "window_started": now, "attempts": 1},
+            {"key_hash": pair_key, "window_started": now, "attempts": 1},
+        ]
+    )
+    fresh_window = table.c.window_started < now - timedelta(minutes=1)
+    upsert = statement.on_conflict_do_update(
+        index_elements=[table.c.key_hash],
+        set_={
+            "window_started": case((fresh_window, now), else_=table.c.window_started),
+            "attempts": case((fresh_window, 1), else_=table.c.attempts + 1),
+        },
+    ).returning(table.c.key_hash, table.c.attempts)
+    counts = {row_key: int(row_attempts) for row_key, row_attempts in db.execute(upsert).all()}
+    rate_ok = counts.get(ip_key, 1) <= 60 and counts.get(id_key, 1) <= 20
+    return rate_ok, counts.get(pair_key, 1), pair_key
 
 
 def _phone_identity(db: Session, phone: str) -> LoginIdentity | None:
@@ -478,7 +521,8 @@ def set_session_cookie(db: Session, response: Response, user_id: UUID) -> None:
     hosted_env = settings.app_env.lower() in {"production", "staging"}
     token = secrets.token_urlsafe(32)
     now = datetime.now(UTC)
-    db.execute(delete(UserSession).where(UserSession.expires_at < now))
+    if secrets.randbelow(32) == 0:
+        db.execute(delete(UserSession).where(UserSession.expires_at < now))
     db.add(
         UserSession(
             user_id=user_id,
@@ -514,17 +558,25 @@ def get_current_user(request: Request, db: Session = Depends(get_db)) -> User:
     token = request.cookies.get(get_settings().session_cookie_name)
     if not token:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Нэвтэрнэ үү.")
-    session = db.scalar(
-        select(UserSession).where(
+    row = db.execute(
+        select(User, UserPersonLink.person_id, Person.birth_date)
+        .join(UserSession, UserSession.user_id == User.id)
+        .outerjoin(UserPersonLink, UserPersonLink.user_id == User.id)
+        .outerjoin(Person, Person.id == UserPersonLink.person_id)
+        .where(
             UserSession.token_hash == _token_hash(token),
             UserSession.expires_at > datetime.now(UTC),
         )
-    )
-    user = db.get(User, session.user_id) if session else None
-    if user is None or not user.is_active:
+    ).first()
+    if row is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Нэвтэрнэ үү.")
-    if user_linked_person_is_minor(db, user.id):
+    user, linked_person_id, birth_date = row
+    if not user.is_active:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Нэвтэрнэ үү.")
+    if is_minor(birth_date) is True:
         raise HTTPException(status_code=401, detail="Нэвтрэх мэдээлэл буруу байна.")
+    user.__dict__["_cached_person_id"] = linked_person_id
+    user.__dict__["_has_cached_person_id"] = True
     return user
 
 
@@ -532,7 +584,8 @@ def _record_login_attempt(db: Session, email: str, ip: str) -> int:
     """Database-backed one-minute bucket, shared by all API workers."""
     now = datetime.now(UTC)
     key = hashlib.sha256(f"{email}\0{ip}".encode()).hexdigest()
-    db.execute(delete(LoginThrottle).where(LoginThrottle.window_started < now - timedelta(days=7)))
+    if secrets.randbelow(32) == 0:
+        db.execute(delete(LoginThrottle).where(LoginThrottle.window_started < now - timedelta(days=7)))
     table = cast(Table, LoginThrottle.__table__)
     dialect = db.get_bind().dialect.name
     insert = pg_insert if dialect == "postgresql" else sqlite_insert
@@ -551,7 +604,12 @@ def _record_login_attempt(db: Session, email: str, ip: str) -> int:
 
 
 def _user_output(db: Session, user: User) -> UserOutput:
-    person_id = db.scalar(select(UserPersonLink.person_id).where(UserPersonLink.user_id == user.id))
+    if user.__dict__.get("_has_cached_person_id"):
+        person_id = cast(UUID | None, user.__dict__.get("_cached_person_id"))
+    else:
+        person_id = db.scalar(
+            select(UserPersonLink.person_id).where(UserPersonLink.user_id == user.id)
+        )
     return UserOutput(
         id=user.id, email=user.email, display_name=user.display_name, person_id=person_id,
         profile_photo_url="/auth/me/photo" if user.profile_photo_key else None,
@@ -1252,24 +1310,59 @@ def login(body: LoginInput, request: Request, response: Response, db: Session = 
     email = body.identifier
     if email is None:
         raise HTTPException(422, "Нэвтрэх мэдээллээ оруулна уу.")
-    if (not _consume_otp_rate(db, "password-login-ip", _normalized_ip(request), 60)
-        or not _consume_otp_rate(db, "password-login-identifier", email, 20)):
-        raise HTTPException(429, "Түр хүлээгээд дахин оролдоно уу.")
-    attempts = _record_login_attempt(
-        db, email, request.client.host if request.client else "unknown"
+    client_host = request.client.host if request.client else "unknown"
+    rate_ok, attempts, pair_key = _consume_login_throttles(
+        db, _normalized_ip(request), email, client_host
     )
+    if not rate_ok:
+        db.commit()
+        raise HTTPException(429, "Түр хүлээгээд дахин оролдоно уу.")
     if attempts > 5:
+        db.commit()
         raise HTTPException(
             status_code=429, detail="Хэт олон оролдлого. Нэг минутын дараа дахин оролдоно уу."
         )
     is_email = "@" in email
-    phone_identity = None if is_email else db.scalar(select(LoginIdentity).where(
-        LoginIdentity.provider == "phone", LoginIdentity.normalized_identifier == email,
-        LoginIdentity.disabled_at.is_(None),
-    ))
-    user = find_email_user(db, email) if is_email else (
-        db.get(User, phone_identity.user_id) if phone_identity else None
-    )
+    identity: LoginIdentity | None = None
+    user: User | None = None
+    linked_person_id: UUID | None = None
+    birth_date = None
+    has_joined_person = False
+
+    if is_email:
+        joined = db.execute(
+            select(LoginIdentity, User, UserPersonLink.person_id, Person.birth_date)
+            .join(User, User.id == LoginIdentity.user_id)
+            .outerjoin(UserPersonLink, UserPersonLink.user_id == User.id)
+            .outerjoin(Person, Person.id == UserPersonLink.person_id)
+            .where(
+                LoginIdentity.provider == "email",
+                LoginIdentity.normalized_identifier == normalize_email(email),
+            )
+        ).first()
+        if joined is not None:
+            identity, candidate_user, linked_person_id, birth_date = joined
+            if identity.disabled_at is None:
+                user = candidate_user
+                has_joined_person = True
+        else:
+            user = find_email_user(db, email)
+    else:
+        joined = db.execute(
+            select(LoginIdentity, User, UserPersonLink.person_id, Person.birth_date)
+            .join(User, User.id == LoginIdentity.user_id)
+            .outerjoin(UserPersonLink, UserPersonLink.user_id == User.id)
+            .outerjoin(Person, Person.id == UserPersonLink.person_id)
+            .where(
+                LoginIdentity.provider == "phone",
+                LoginIdentity.normalized_identifier == email,
+                LoginIdentity.disabled_at.is_(None),
+            )
+        ).first()
+        if joined is not None:
+            identity, user, linked_person_id, birth_date = joined
+            has_joined_person = True
+
     valid = (
         user is not None
         and user.password_hash is not None
@@ -1278,22 +1371,38 @@ def login(body: LoginInput, request: Request, response: Response, db: Session = 
     if user is None or user.password_hash is None:
         _password_matches(body.password, _DUMMY_PASSWORD_HASH)
     if not valid or user is None or not user.is_active:
+        db.commit()
         raise HTTPException(status_code=401, detail="Нэвтрэх мэдээлэл буруу байна.")
-    if is_email and _verified_email_identity(db, user) is None:
-        raise HTTPException(
-            status_code=403,
-            detail="Нэвтрэхийн өмнө имэйл хаягаа баталгаажуулна уу.",
-        )
-    _ensure_user_login_allowed(db, user)
+    if is_email:
+        if identity is not None and user.email and normalize_email(user.email) == identity.normalized_identifier:
+            if identity.verified_at is None and user.email_verified_at is not None:
+                identity.verified_at = user.email_verified_at
+            if identity.verified_at is None:
+                db.commit()
+                raise HTTPException(
+                    status_code=403,
+                    detail="Нэвтрэхийн өмнө имэйл хаягаа баталгаажуулна уу.",
+                )
+        elif _verified_email_identity(db, user) is None:
+            db.commit()
+            raise HTTPException(
+                status_code=403,
+                detail="Нэвтрэхийн өмнө имэйл хаягаа баталгаажуулна уу.",
+            )
+    if has_joined_person:
+        if is_minor(birth_date) is True:
+            db.commit()
+            raise HTTPException(status_code=401, detail="Нэвтрэх мэдээлэл буруу байна.")
+        user.__dict__["_cached_person_id"] = linked_person_id
+        user.__dict__["_has_cached_person_id"] = True
+    else:
+        try:
+            _ensure_user_login_allowed(db, user)
+        except HTTPException:
+            db.commit()
+            raise
     # A successful sign-in clears the shared failure bucket for this account/client pair.
-    db.execute(
-        delete(LoginThrottle).where(
-            LoginThrottle.key_hash
-            == hashlib.sha256(
-                f"{email}\0{request.client.host if request.client else 'unknown'}".encode()
-            ).hexdigest()
-        )
-    )
+    db.execute(delete(LoginThrottle).where(LoginThrottle.key_hash == pair_key))
     set_session_cookie(db, response, user.id)
     return _user_output(db, user)
 
@@ -1312,6 +1421,70 @@ def logout(request: Request, response: Response, db: Session = Depends(get_db)):
 @router.get("/me", response_model=UserOutput)
 def me(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     return _user_output(db, user)
+
+
+class BootstrapFamilyOut(BaseModel):
+    id: UUID
+    name: str
+    description: str | None
+    role: str
+    created_at: datetime
+
+
+class AuthBootstrapOutput(BaseModel):
+    user: UserOutput
+    families: list[BootstrapFamilyOut]
+    is_global_admin: bool
+    admin_role: str | None = None
+    onboarding_approved: bool
+    clan_family_id: UUID | None = None
+
+
+@router.get("/bootstrap", response_model=AuthBootstrapOutput)
+def auth_bootstrap(
+    user: User = Depends(get_current_user), db: Session = Depends(get_db)
+) -> AuthBootstrapOutput:
+    """Return user, active family memberships, admin grant, and onboarding target in 1 HTTP call."""
+    grant = db.get(AdminGrant, user.id)
+    family_rows = db.execute(
+        select(Family, FamilyMember.role)
+        .join(FamilyMember, FamilyMember.family_id == Family.id)
+        .where(FamilyMember.user_id == user.id, Family.archived_at.is_(None))
+        .order_by(Family.created_at)
+    ).all()
+    families = [
+        BootstrapFamilyOut(
+            id=f.id,
+            name=f.name,
+            description=f.description,
+            role=role,
+            created_at=f.created_at,
+        )
+        for f, role in family_rows
+    ]
+    clan_family_id = db.scalar(
+        select(Family.id)
+        .join(FamilyPerson, FamilyPerson.family_id == Family.id)
+        .join(SharedAncestry, SharedAncestry.root_person_id == FamilyPerson.person_id)
+        .where(SharedAncestry.id == 1, Family.archived_at.is_(None))
+        .limit(1)
+    )
+    if clan_family_id is None:
+        clan_family_id = db.scalar(
+            select(Family.id)
+            .where(Family.archived_at.is_(None))
+            .order_by(Family.created_at, Family.id)
+            .limit(1)
+        )
+    is_global_admin = grant is not None
+    return AuthBootstrapOutput(
+        user=_user_output(db, user),
+        families=families,
+        is_global_admin=is_global_admin,
+        admin_role=grant.role if grant is not None else None,
+        onboarding_approved=bool(is_global_admin or len(families) > 0),
+        clan_family_id=clan_family_id,
+    )
 
 
 class ActiveSessionOut(BaseModel):

@@ -28,16 +28,19 @@ def normalize_phone(value: str) -> str:
 def find_email_user(db: Session, email: str) -> User | None:
     """Resolve an email identity, failing closed for ambiguous legacy rows."""
     normalized = normalize_email(email)
-    identity = db.scalar(
-        select(LoginIdentity).where(
+    row = db.execute(
+        select(LoginIdentity, User)
+        .join(User, User.id == LoginIdentity.user_id)
+        .where(
             LoginIdentity.provider == "email",
             LoginIdentity.normalized_identifier == normalized,
         )
-    )
-    if identity is not None:
+    ).first()
+    if row is not None:
+        identity, user = row
         if identity.disabled_at is not None:
             return None
-        return db.get(User, identity.user_id)
+        return user
 
     # Compatibility for pre-registry or collision rows that were intentionally
     # omitted from the backfill. Never pick an arbitrary case-insensitive match.
