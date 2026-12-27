@@ -19,7 +19,7 @@
   border: 1px solid var(--tree-canvas-border);
   box-shadow: var(--ui-shadow-md);
   user-select: none;
-  touch-action: none;
+  touch-action: pan-x pan-y;
 }
 
 .golden-tree-viewport.is-fullscreen {
@@ -36,6 +36,9 @@
   overflow: auto;
   position: relative;
   cursor: grab;
+  touch-action: pan-x pan-y;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
 }
 
 .golden-tree-scroll.is-dragging {

@@ -1098,7 +1098,14 @@ html[data-th] .golden-node-card.is-female .golden-node-avatar {
   border-radius: 18px;
   padding: 10px;
   overflow: auto;
+  max-height: clamp(460px, 74vh, 820px);
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   box-shadow: 0 8px 24px color-mix(in srgb, var(--hd) 8%, transparent);
+}
+
+.hush-canvas[data-zoomed="true"] .toono-svg {
+  max-width: none;
 }
 
 .hush-svg,

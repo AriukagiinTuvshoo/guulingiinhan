@@ -1,16 +1,9 @@
 'use client';
 
-import { LineageCanvas } from './lineage-canvas';
-
 import { useMemo, useState } from 'react';
 import { ArrowUpDown, Plus } from 'lucide-react';
 import { personName, TreeData, TreePerson } from '../lib/api';
-import {
-  computeMongolianZodiac,
-  getMotherGloryMedal,
-  toMongolianGenitive,
-} from '../lib/mongolian-zodiac';
-import { UlziiKnot } from './mongolian-ornament-band';
+import { LineageCanvas } from './lineage-canvas';
 import type { RelativeRole } from './pedigree-wizard-modal';
 
 interface HushTreeViewProps {
@@ -23,18 +16,40 @@ interface HushTreeViewProps {
   timeYear?: number;
 }
 
-type SideFilter = 'all' | 'paternal' | 'maternal';
+interface HushUnit {
+  id: string;
+  person: TreePerson;
+  spouse: TreePerson | null;
+  parent: HushUnit | null;
+  children: HushUnit[];
+  gen: number;
+  leaves: number;
+  cx: number;
+  cy: number;
+}
 
 function shortName(p: TreePerson) {
   return p.first_name || p.last_name || '?';
 }
 
 function initialChar(p: TreePerson) {
-  return shortName(p).slice(0, 1).toUpperCase();
+  const parts = [p.last_name, p.first_name].filter(Boolean) as string[];
+  if (parts.length >= 2) {
+    return `${parts[0].slice(0, 1)}${parts[1].slice(0, 1)}`.toUpperCase();
+  }
+  return shortName(p).slice(0, 2).toUpperCase();
 }
 
 function isMale(p: TreePerson) {
   return p.gender === 'male';
+}
+
+function yearsLabel(p: TreePerson) {
+  const b = p.birth_date?.slice(0, 4);
+  const d = !p.is_alive ? p.death_date?.slice(0, 4) : null;
+  if (b && d) return `${b}–${d}`;
+  if (b) return p.is_alive ? `${b}–одоо` : `${b}–…`;
+  return p.is_alive ? 'Амьд' : 'Бурхан болсон';
 }
 
 function isAliveInYear(p: TreePerson, year: number): boolean {
@@ -54,10 +69,12 @@ export default function HushTreeView({
   timeTravelOpen = false,
   timeYear = new Date().getFullYear(),
 }: HushTreeViewProps) {
-  const [side, setSide] = useState<SideFilter>('all');
-  const [inverted, setInverted] = useState(false); // false = upward-growing cedar (roots bottom), true = top-down
+  // false = upward-growing cedar (1st gen at bottom roots, descendants grow up into canopy)
+  const [topDown, setTopDown] = useState(false);
 
-  const model = useMemo(() => {
+  const built = useMemo(() => {
+    if (!tree.persons.length) return null;
+
     const byId = new Map<string, TreePerson>();
     tree.persons.forEach((p) => byId.set(p.id, p));
 
@@ -86,414 +103,366 @@ export default function HushTreeView({
       spousesOf.set(m.person_2_id, b);
     });
 
-    const focal =
-      byId.get(selectedId) ??
-      tree.persons.find((p) => (parentsOf.get(p.id)?.length ?? 0) === 0) ??
-      tree.persons[0] ??
-      null;
+    // Pick founding root ancestor (preferring lineage root or top-most ancestor with most children)
+    const roots = tree.persons.filter((p) => (parentsOf.get(p.id)?.length ?? 0) === 0);
+    const preferredRoot =
+      (tree.lineage_root_person_id && byId.get(tree.lineage_root_person_id)) ||
+      roots.sort((a, b) => {
+        const diff = (childrenOf.get(b.id)?.length ?? 0) - (childrenOf.get(a.id)?.length ?? 0);
+        if (diff !== 0) return diff;
+        return (isMale(b) ? 1 : 0) - (isMale(a) ? 1 : 0);
+      })[0] ||
+      tree.persons[0];
 
-    if (!focal) return null;
-
-    const focalSpouseId = (spousesOf.get(focal.id) ?? [])[0] ?? null;
-    const focalSpouse = focalSpouseId ? byId.get(focalSpouseId) ?? null : null;
-
-    // Parents of focal
-    const parentIds = parentsOf.get(focal.id) ?? [];
-    let parents = parentIds.map((id) => byId.get(id)!).filter(Boolean);
-    if (side === 'paternal') {
-      const dads = parents.filter((p) => isMale(p));
-      if (dads.length) parents = dads;
-    } else if (side === 'maternal') {
-      const moms = parents.filter((p) => !isMale(p));
-      if (moms.length) parents = moms;
-    }
-
-    // Siblings (sharing at least one parent with focal)
-    const siblingSet = new Set<string>([focal.id]);
-    parentIds.forEach((pid) => {
-      (childrenOf.get(pid) ?? []).forEach((cid) => siblingSet.add(cid));
-    });
-    const siblings = Array.from(siblingSet)
-      .map((id) => byId.get(id)!)
-      .filter(Boolean);
-
-    // Children of focal (or union with focalSpouse)
-    const childSet = new Set<string>(childrenOf.get(focal.id) ?? []);
-    if (focalSpouse) {
-      (childrenOf.get(focalSpouse.id) ?? []).forEach((cid) => childSet.add(cid));
-    }
-    const children = Array.from(childSet)
-      .map((id) => byId.get(id)!)
-      .filter(Boolean);
-
-    // Ancestor chain label
-    const chain: string[] = [];
-    let cursor: TreePerson | undefined = focal;
     const visited = new Set<string>();
-    while (cursor && !visited.has(cursor.id)) {
-      visited.add(cursor.id);
-      const spId = (spousesOf.get(cursor.id) ?? [])[0];
-      const sp = spId ? byId.get(spId) : undefined;
-      chain.unshift(sp && (parentsOf.get(cursor.id)?.length ?? 0) === 0 ? `${shortName(cursor)} ⚭ ${shortName(sp)}` : shortName(cursor));
-      const pIds: string[] = parentsOf.get(cursor.id) ?? [];
-      const nextId: string | undefined = pIds.find((id: string) => {
-        const person = byId.get(id);
-        return person ? isMale(person) : false;
-      }) ?? pIds[0];
-      cursor = nextId ? byId.get(nextId) : undefined;
+    const unitByPerson = new Map<string, HushUnit>();
+    const allUnits: HushUnit[] = [];
+
+    function buildUnit(p: TreePerson, parent: HushUnit | null, gen: number): HushUnit {
+      visited.add(p.id);
+      const spId = (spousesOf.get(p.id) ?? []).find((id) => !visited.has(id));
+      const sp = spId ? byId.get(spId) ?? null : null;
+      if (sp) visited.add(sp.id);
+
+      const unit: HushUnit = {
+        id: p.id,
+        person: p,
+        spouse: sp,
+        parent,
+        children: [],
+        gen,
+        leaves: 1,
+        cx: 0,
+        cy: 0,
+      };
+      allUnits.push(unit);
+      unitByPerson.set(p.id, unit);
+      if (sp) unitByPerson.set(sp.id, unit);
+
+      const kidIds = new Set<string>(childrenOf.get(p.id) ?? []);
+      if (sp) (childrenOf.get(sp.id) ?? []).forEach((cid) => kidIds.add(cid));
+
+      const sortedKids = Array.from(kidIds)
+        .filter((cid) => !visited.has(cid) && byId.has(cid))
+        .map((cid) => byId.get(cid)!)
+        .sort((a, b) => (a.birth_date || '9999').localeCompare(b.birth_date || '9999'));
+
+      for (const kid of sortedKids) {
+        if (!visited.has(kid.id) && gen < 10) {
+          unit.children.push(buildUnit(kid, unit, gen + 1));
+        }
+      }
+
+      const ownWidthUnits = sp ? 1.55 : 1;
+      unit.leaves = unit.children.length
+        ? Math.max(ownWidthUnits, unit.children.reduce((sum, c) => sum + c.leaves, 0))
+        : ownWidthUnits;
+      return unit;
+    }
+
+    const root = buildUnit(preferredRoot, null, 0);
+
+    // Compute clean tidy coordinates
+    const SLOT_W = 190;
+    const LEVEL_H = 164;
+    const PAD_X = 110;
+    const PAD_TOP = 90;
+    const PAD_BOTTOM = 110;
+
+    const maxGen = Math.max(0, ...allUnits.map((u) => u.gen));
+    const totalLeaves = Math.max(2, root.leaves);
+    const width = Math.max(820, Math.round(totalLeaves * SLOT_W + PAD_X * 2));
+    const height = Math.max(540, (maxGen + 1) * LEVEL_H + PAD_TOP + PAD_BOTTOM);
+
+    function assignCoords(unit: HushUnit, x0: number, x1: number) {
+      unit.cx = (x0 + x1) / 2;
+      const rowY = topDown
+        ? PAD_TOP + unit.gen * LEVEL_H + 40
+        : height - PAD_BOTTOM - unit.gen * LEVEL_H - 40;
+      unit.cy = rowY;
+
+      if (!unit.children.length) return;
+      const totalChildLeaves = unit.children.reduce((sum, c) => sum + c.leaves, 0);
+      const neededW = totalChildLeaves * SLOT_W;
+      const spanW = Math.max(x1 - x0, neededW);
+      let cursor = unit.cx - spanW / 2;
+      for (const child of unit.children) {
+        const w = (spanW * child.leaves) / Math.max(1, totalChildLeaves);
+        assignCoords(child, cursor, cursor + w);
+        cursor += w;
+      }
+    }
+
+    assignCoords(root, PAD_X, width - PAD_X);
+
+    // Highlight direct ancestor chain of selected person
+    const selectedUnit = unitByPerson.get(selectedId) ?? root;
+    const highlightUnits = new Set<HushUnit>();
+    for (let u: HushUnit | null = selectedUnit; u; u = u.parent) {
+      highlightUnits.add(u);
+    }
+
+    // Build ancestor path label
+    const chain: string[] = [];
+    for (let u: HushUnit | null = selectedUnit; u; u = u.parent) {
+      chain.unshift(u.spouse ? `${shortName(u.person)} ⚭ ${shortName(u.spouse)}` : shortName(u.person));
     }
 
     return {
-      byId,
-      childrenOf,
-      spousesOf,
-      focal,
-      focalSpouse,
-      parents,
-      siblings,
-      children,
+      root,
+      allUnits,
+      maxGen,
+      width,
+      height,
+      selectedUnit,
+      highlightUnits,
       chain,
+      levelY: (g: number) =>
+        topDown ? PAD_TOP + g * LEVEL_H + 40 : height - PAD_BOTTOM - g * LEVEL_H - 40,
     };
-  }, [tree, selectedId, side]);
+  }, [tree, selectedId, topDown]);
 
-  if (!model) {
+  if (!built) {
     return (
       <div className="hush-empty">
-        <p>Ургийн модонд хүн бүртгэгдээгүй байна.</p>
+        Хуш модонд харуулах хүн одоогоор алга байна.
       </div>
     );
   }
 
-  const { focal, focalSpouse, parents, siblings, children, childrenOf, spousesOf, byId, chain } = model;
+  const { allUnits, maxGen, width, height, selectedUnit, highlightUnits, chain, levelY } = built;
+  const COUPLE_OFFSET = 76;
 
-  // Layout geometry (responsive SVG viewBox)
-  const R = 30;
-  const W = Math.max(540, siblings.length * 144 + 120, children.length * 128 + 50);
-  const CX = W / 2;
-  const Y_ROOT = inverted ? 86 : 408;
-  const Y_MID = 248;
-  const Y_KIDS = inverted ? 408 : 86;
-
-  // Position parents row
-  const parentNodes = parents.slice(0, 2);
-  const parentPositions =
-    parentNodes.length === 2
-      ? [
-          { person: parentNodes[0], x: CX - 62, y: Y_ROOT },
-          { person: parentNodes[1], x: CX + 62, y: Y_ROOT },
-        ]
-      : parentNodes.length === 1
-      ? [{ person: parentNodes[0], x: CX, y: Y_ROOT }]
-      : [];
-
-  // Position middle row (siblings + focal with spouse)
-  type MidSlot = { person: TreePerson; spouse: TreePerson | null; cx: number; x1: number; x2?: number };
-  const midSlotsRaw = siblings.map((s) => {
-    const sp = s.id === focal.id ? focalSpouse : null;
-    return { person: s, spouse: sp, width: sp ? 240 : 112 };
-  });
-  const totalMidW =
-    midSlotsRaw.reduce((acc, s) => acc + s.width, 0) + Math.max(0, midSlotsRaw.length - 1) * 28;
-  let mx = CX - totalMidW / 2;
-  const midSlots: MidSlot[] = [];
-  for (const s of midSlotsRaw) {
-    const cx = mx + s.width / 2;
-    mx += s.width + 28;
-    midSlots.push({
-      person: s.person,
-      spouse: s.spouse,
-      cx,
-      x1: s.spouse ? cx - 62 : cx,
-      x2: s.spouse ? cx + 62 : undefined,
-    });
-  }
-  const focalSlot = midSlots.find((s) => s.person.id === focal.id) ?? midSlots[0];
-
-  // Position children row
-  const kidSpacing = 128;
-  const totalKidW = Math.max(0, children.length - 1) * kidSpacing;
-  const kidPositions = children.map((kid, idx) => ({
-    person: kid,
-    x: CX - totalKidW / 2 + idx * kidSpacing,
-    y: Y_KIDS,
-  }));
-
-  function relationLabel(p: TreePerson, roleGroup: 'parent' | 'mid' | 'spouse' | 'child') {
-    if (p.id === focal.id) return 'Сонгосон хүн';
-    if (roleGroup === 'spouse') return 'Хань';
-    if (roleGroup === 'parent') return isMale(p) ? 'Эцэг' : 'Эх';
-    if (roleGroup === 'child') return isMale(p) ? 'Хүү' : 'Охин';
-    return isMale(p) ? 'Ах / дүү' : 'Эгч / дүү';
-  }
-
-  function renderBranch(sx: number, sy: number, ex: number, ey: number, highlight: boolean, key: string) {
-    const cy1 = (sy + ey) / 2 + (inverted ? -18 : 18);
-    const cy2 = (sy + ey) / 2 + (inverted ? 18 : -18);
-    return (
-      <path
-        key={key}
-        className={`hush-branch ${highlight ? 'is-hl' : ''}`}
-        d={`M${sx} ${sy} C${sx} ${cy1}, ${ex} ${cy2}, ${ex} ${ey}`}
-      />
-    );
-  }
-
-  function renderPersonNode(
-    p: TreePerson,
-    x: number,
-    y: number,
-    role: string,
-    key: string,
-  ) {
-    const label = shortName(p);
-    const pillW = Math.min(118, Math.max(72, label.length * 8.2 + 24));
-    const zodiac = computeMongolianZodiac(p.birth_date, p.gender);
-    const kidCount = childrenOf.get(p.id)?.length ?? 0;
-    const medal = getMotherGloryMedal(p.gender, kidCount);
-    const active = p.id === selectedId;
+  function renderPersonNode(p: TreePerson, x: number, y: number, isHighlighted: boolean) {
+    const isSel = p.id === selectedId;
     const dimmed = timeTravelOpen && !isAliveInYear(p, timeYear);
-    const fatherId = parents.find((par) => isMale(par))?.id;
-    const fatherName = p.id === focal.id && fatherId ? byId.get(fatherId)?.first_name : undefined;
-    const genitiveTag = fatherName ? toMongolianGenitive(fatherName) : null;
+    const male = isMale(p);
+    const fullLabel = personName(p) || shortName(p);
+    const displayLabel = fullLabel.length > 20 ? `${fullLabel.slice(0, 19)}…` : fullLabel;
 
     return (
       <g
-        key={key}
-        className={`hush-node ${isMale(p) ? 'is-male' : 'is-female'} ${active ? 'is-sel' : ''} ${dimmed ? 'is-dim' : ''}`}
-        tabIndex={0}
-        role="button"
-        aria-label={`${personName(p)}, ${role}`}
+        key={p.id}
+        className={`hush-node ${isSel ? 'is-sel' : ''}`}
+        transform={`translate(${x}, ${y})`}
         onClick={() => onSelect(p.id)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            onSelect(p.id);
-          }
-        }}
+        style={{ cursor: 'pointer', opacity: dimmed ? 0.25 : 1 }}
+        role="button"
+        tabIndex={0}
+        aria-label={`${fullLabel}${isSel ? ' (сонгогдсон)' : ''}`}
       >
-        <text className="hush-node__role" x={x} y={y - R - 8}>
-          {genitiveTag ? `${genitiveTag} · ${role}` : role}
-        </text>
-        <circle className="hush-node__circle" cx={x} cy={y} r={R} />
-        <text className="hush-node__ini" x={x} y={y + 9}>
+        {isSel && (
+          <circle
+            r={41}
+            fill="none"
+            stroke="var(--gold)"
+            strokeWidth={2.5}
+            strokeDasharray="5 3"
+          />
+        )}
+        <circle
+          r={33}
+          fill={male ? 'var(--pr)' : 'var(--gold-soft)'}
+          stroke={isSel || isHighlighted ? 'var(--gold)' : 'var(--hd)'}
+          strokeWidth={isSel ? 3 : 2}
+        />
+        <text
+          y={7}
+          textAnchor="middle"
+          fontSize={19}
+          fontWeight={700}
+          fill={male ? 'var(--pt)' : 'var(--hd)'}
+          style={{ fontFamily: 'var(--font-serif)', pointerEvents: 'none' }}
+        >
           {initialChar(p)}
         </text>
-        {zodiac && (
-          <g transform={`translate(${x + R - 4}, ${y - R + 6})`}>
-            <circle r="11" fill="var(--card)" stroke="var(--gold)" strokeWidth="1.4" />
-            <text
-              textAnchor="middle"
-              y="3.5"
-              fontSize="8.5"
-              fontWeight="700"
-              fill="var(--gt)"
-            >
-              {zodiac.animalLabel.slice(0, 2)}
-            </text>
-          </g>
-        )}
-        {medal && (
-          <g transform={`translate(${x - R + 4}, ${y - R + 6})`}>
-            <circle r="10" fill="var(--gold)" stroke="var(--card)" strokeWidth="1.4" />
-            <text textAnchor="middle" y="3.5" fontSize="9" fontWeight="700" fill="var(--paper-white)">
-              ★
-            </text>
-          </g>
-        )}
+
+        {/* Name & Years Pill */}
         <rect
-          className="hush-node__card"
-          x={x - pillW / 2}
-          y={y + R - 3}
-          width={pillW}
-          height={23}
-          rx={11.5}
+          x={-72}
+          y={38}
+          width={144}
+          height={42}
+          rx={12}
+          fill="var(--card)"
+          stroke={isSel ? 'var(--gold)' : 'var(--goldl)'}
+          strokeWidth={isSel ? 2 : 1.2}
         />
-        <text className="hush-node__name" textLength={label.length > 11 ? pillW - 10 : undefined} lengthAdjust="spacingAndGlyphs" x={x} y={y + R + 12}>
-          {label}
+        <text
+          y={55}
+          textAnchor="middle"
+          fontSize={12}
+          fontWeight={700}
+          fill="var(--hd)"
+          style={{ pointerEvents: 'none' }}
+        >
+          {displayLabel}
+        </text>
+        <text
+          y={71}
+          textAnchor="middle"
+          fontSize={10.5}
+          fill="var(--gt)"
+          style={{ pointerEvents: 'none' }}
+        >
+          {yearsLabel(p)}
         </text>
       </g>
     );
   }
 
   return (
-    <div className="hush-view">
-      <div className="hush-toolbar">
-        <div className="hush-seg" role="group" aria-label="Удмын тал шүүх">
-          {(
-            [
-              ['all', 'Бүгд'],
-              ['paternal', 'Аавын тал'],
-              ['maternal', 'Эхийн тал'],
-            ] as [SideFilter, string][]
-          ).map(([id, text]) => (
-            <button
-              key={id}
-              type="button"
-              className={side === id ? 'is-on' : ''}
-              onClick={() => setSide(id)}
-            >
-              {text}
-            </button>
-          ))}
-        </div>
-
+    <div className="hush-wrap">
+      <div className="hush-bar">
         <button
           type="button"
-          className="hush-chip-btn"
-          onClick={() => setInverted((v) => !v)}
-          title="Модны ургах чиглэлийг солих"
+          className="hush-toggle"
+          onClick={() => setTopDown((v) => !v)}
+          title="Хуш модны ургалтын чиглэл солих"
         >
-          <ArrowUpDown size={14} aria-hidden="true" />
-          {inverted ? 'Дээрээс доош' : 'Үндсээс дээш (Хуш)'}
+          <ArrowUpDown size={14} />
+          {topDown ? 'Дээрээс доош' : 'Үндсээс дээш (Хуш)'}
         </button>
 
-        <div className="hush-path" aria-label="Өвөг дээдсийн зам">
-          <strong>Өвөг дээдсийн зам:</strong> {chain.join(' → ')}
+        <div className="hush-chain" aria-label="Өвөг дээдсийн зам">
+          <span>Өвөг дээдсийн зам:</span>
+          <strong>{chain.join(' → ')}</strong>
         </div>
+
+        {canEdit && onQuickAdd && selectedUnit && (
+          <button
+            type="button"
+            className="hush-toggle"
+            onClick={() => onQuickAdd(selectedId || selectedUnit.person.id, 'son')}
+            title="Сонгосон хүнд хүүхэд нэмэх"
+          >
+            <Plus size={14} /> Хүүхэд нэмэх
+          </button>
+        )}
       </div>
 
       <LineageCanvas focus={selectedId}>
-        <svg viewBox={`0 0 ${W} 495`} className="hush-svg" role="group" aria-label="Амьд Хуш мод">
-          {/* Natural ground hill */}
-          <path
-            d={
-              inverted
-                ? `M0 0 H${W} V46 Q${CX} 72 0 46 Z`
-                : `M0 444 Q${CX} 412 ${W} 444 V495 H0 Z`
-            }
-            fill="var(--pr)"
-            opacity="0.13"
+        <svg
+          className="hush-svg"
+          viewBox={`0 0 ${width} ${height}`}
+          role="img"
+          aria-label="Монгол Хуш мод — бүрэн удмын зураглал"
+        >
+          <defs>
+            <linearGradient id="hushCanopyGrad" x1="0" y1="1" x2="0" y2="0">
+              <stop offset="0%" stopColor="var(--pr)" stopOpacity="0.06" />
+              <stop offset="55%" stopColor="var(--gold)" stopOpacity="0.04" />
+              <stop offset="100%" stopColor="var(--pr)" stopOpacity="0.02" />
+            </linearGradient>
+          </defs>
+
+          {/* Subtle stylized cedar canopy silhouette */}
+          <ellipse
+            cx={width / 2}
+            cy={height / 2}
+            rx={width * 0.44}
+            ry={height * 0.43}
+            fill="url(#hushCanopyGrad)"
           />
 
-          {/* Branches: Parents -> Siblings */}
-          {parentPositions.length > 0 &&
-            midSlots.map((slot) =>
-              renderBranch(
-                CX,
-                inverted ? Y_ROOT + 42 : Y_ROOT - 14,
-                slot.x1,
-                inverted ? Y_MID - 42 : Y_MID + 52,
-                slot.person.id === focal.id,
-                `p-m-${slot.person.id}`,
-              ),
-            )}
+          {/* Generation band labels */}
+          {Array.from({ length: maxGen + 1 }, (_, g) => {
+            const y = levelY(g);
+            return (
+              <g key={`gen-${g}`}>
+                <line
+                  x1={24}
+                  y1={y}
+                  x2={width - 24}
+                  y2={y}
+                  stroke="var(--goldl)"
+                  strokeWidth={1}
+                  strokeDasharray="4 6"
+                  opacity={0.45}
+                />
+                <rect
+                  x={18}
+                  y={y - 13}
+                  width={62}
+                  height={24}
+                  rx={12}
+                  fill="var(--card)"
+                  stroke="var(--goldl)"
+                  strokeWidth={1}
+                />
+                <text
+                  x={49}
+                  y={y + 3}
+                  textAnchor="middle"
+                  fontSize={11}
+                  fontWeight={700}
+                  fill="var(--gt)"
+                >
+                  {g + 1}-р үе
+                </text>
+              </g>
+            );
+          })}
 
-          {/* Branches: Focal -> Children */}
-          {focalSlot &&
-            kidPositions.map((kp) =>
-              renderBranch(
-                focalSlot.cx,
-                inverted ? Y_MID + 42 : Y_MID - (focalSlot.spouse ? 10 : 32),
-                kp.x,
-                inverted ? Y_KIDS - 42 : Y_KIDS + 52,
-                false,
-                `m-k-${kp.person.id}`,
-              ),
-            )}
-
-          {/* Parent couple marriage bar & Ulzii knot */}
-          {parentPositions.length === 2 && (
-            <>
-              <line
-                x1={parentPositions[0].x}
-                y1={Y_ROOT}
-                x2={parentPositions[1].x}
-                y2={Y_ROOT}
-                stroke="var(--hd)"
-                strokeWidth="3"
-              />
-              <UlziiKnot x={CX} y={Y_ROOT} scale={0.62} />
-            </>
+          {/* Organic curved branches connecting parents to children */}
+          {allUnits.map((unit) =>
+            unit.children.map((child) => {
+              const isActiveBranch = highlightUnits.has(unit) && highlightUnits.has(child);
+              const startX = unit.cx;
+              const startY = topDown ? unit.cy + 44 : unit.cy - 34;
+              const endX = child.cx;
+              const endY = topDown ? child.cy - 34 : child.cy + 80;
+              const midY = (startY + endY) / 2;
+              return (
+                <path
+                  key={`branch-${unit.id}-${child.id}`}
+                  d={`M ${startX} ${startY} C ${startX} ${midY}, ${endX} ${midY}, ${endX} ${endY}`}
+                  fill="none"
+                  stroke={isActiveBranch ? 'var(--gold)' : 'var(--pr)'}
+                  strokeWidth={isActiveBranch ? 3.2 : 2.1}
+                  strokeOpacity={isActiveBranch ? 0.95 : 0.45}
+                  strokeLinecap="round"
+                />
+              );
+            }),
           )}
 
-          {/* Render Parents */}
-          {parentPositions.map((pp) =>
-            renderPersonNode(pp.person, pp.x, pp.y, relationLabel(pp.person, 'parent'), `par-${pp.person.id}`),
-          )}
-
-          {/* Render Mid Row (Focal + Spouse + Siblings) */}
-          {midSlots.map((slot) => (
-            <g key={`slot-${slot.person.id}`}>
-              {slot.spouse && slot.x2 !== undefined && (
-                <>
+          {/* Render all family units (couples & single nodes) */}
+          {allUnits.map((unit) => {
+            const highlighted = highlightUnits.has(unit);
+            if (unit.spouse) {
+              const leftX = unit.cx - COUPLE_OFFSET;
+              const rightX = unit.cx + COUPLE_OFFSET;
+              return (
+                <g key={`unit-${unit.id}`}>
                   <line
-                    x1={slot.x1}
-                    y1={Y_MID}
-                    x2={slot.x2}
-                    y2={Y_MID}
-                    stroke="var(--hd)"
-                    strokeWidth="3"
+                    x1={leftX + 33}
+                    y1={unit.cy}
+                    x2={rightX - 33}
+                    y2={unit.cy}
+                    stroke="var(--gold)"
+                    strokeWidth={2.2}
                   />
-                  <UlziiKnot x={slot.cx} y={Y_MID} scale={0.62} />
-                </>
-              )}
-              {renderPersonNode(slot.person, slot.x1, Y_MID, relationLabel(slot.person, 'mid'), `mid-${slot.person.id}`)}
-              {slot.spouse &&
-                slot.x2 !== undefined &&
-                renderPersonNode(slot.spouse, slot.x2, Y_MID, relationLabel(slot.spouse, 'spouse'), `sp-${slot.spouse.id}`)}
-            </g>
-          ))}
-
-          {/* Render Children */}
-          {kidPositions.map((kp) =>
-            renderPersonNode(kp.person, kp.x, kp.y, relationLabel(kp.person, 'child'), `kid-${kp.person.id}`),
-          )}
-
-          {/* Direct-on-Canvas Ghost Action Nodes */}
-          {canEdit && onQuickAdd && parentPositions.length === 0 && (
-            <g
-              className="hush-ghost"
-              tabIndex={0}
-              role="button"
-              aria-label="Эцэг эх нэмэх"
-              onClick={() => onQuickAdd(focal.id, 'father')}
-            >
-              <circle cx={CX} cy={Y_ROOT} r={R} />
-              <text x={CX} y={Y_ROOT + 4}>+ Эцэг эх</text>
-            </g>
-          )}
-
-          {canEdit && onQuickAdd && kidPositions.length === 0 && focalSlot && (
-            <g
-              className="hush-ghost"
-              tabIndex={0}
-              role="button"
-              aria-label="Хүүхэд нэмэх"
-              onClick={() => onQuickAdd(focal.id, 'son')}
-            >
-              <circle cx={focalSlot.cx} cy={Y_KIDS} r={R} />
-              <text x={focalSlot.cx} y={Y_KIDS + 4}>+ Хүүхэд</text>
-            </g>
-          )}
-
-          {canEdit && onQuickAdd && !focalSpouse && focalSlot && (
-            <g
-              className="hush-ghost"
-              tabIndex={0}
-              role="button"
-              aria-label="Хань нэмэх"
-              onClick={() => onQuickAdd(focal.id, 'spouse')}
-            >
-              <circle cx={focalSlot.x1 + 88} cy={Y_MID} r={24} />
-              <text x={focalSlot.x1 + 88} y={Y_MID + 4}>+ Хань</text>
-            </g>
-          )}
+                  <polygon
+                    points={`${unit.cx},${unit.cy - 8} ${unit.cx + 8},${unit.cy} ${unit.cx},${unit.cy + 8} ${unit.cx - 8},${unit.cy}`}
+                    fill="var(--card)"
+                    stroke="var(--gold)"
+                    strokeWidth={1.8}
+                  />
+                  <circle cx={unit.cx} cy={unit.cy} r={2.5} fill="var(--gold)" />
+                  {renderPersonNode(unit.person, leftX, unit.cy, highlighted)}
+                  {renderPersonNode(unit.spouse, rightX, unit.cy, highlighted)}
+                </g>
+              );
+            }
+            return (
+              <g key={`unit-${unit.id}`}>
+                {renderPersonNode(unit.person, unit.cx, unit.cy, highlighted)}
+              </g>
+            );
+          })}
         </svg>
       </LineageCanvas>
-
-      {canEdit && onQuickAdd && (
-        <div className="hush-quick-bar">
-          <button type="button" className="hush-chip-btn" onClick={() => onQuickAdd(focal.id, 'father')}>
-            <Plus size={14} /> Эцэг / Эх
-          </button>
-          <button type="button" className="hush-chip-btn" onClick={() => onQuickAdd(focal.id, 'spouse')}>
-            <Plus size={14} /> Хань
-          </button>
-          <button type="button" className="hush-chip-btn" onClick={() => onQuickAdd(focal.id, 'son')}>
-            <Plus size={14} /> Хүү / Охин
-          </button>
-        </div>
-      )}
     </div>
   );
 }

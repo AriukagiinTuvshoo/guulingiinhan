@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   BookOpen,
   Compass,
@@ -82,8 +82,20 @@ export default function GoldenHeritageTree({
   const [dragging, setDragging] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const dragStart = useRef({ x: 0, y: 0 });
+  const zoomRef = useRef(zoom);
+  const panRef = useRef(pan);
+  const pinchRef = useRef<{ active: boolean; startDist: number; startZoom: number }>({
+    active: false,
+    startDist: 0,
+    startZoom: 0.88,
+  });
   const anchorRef = useRef<{ personId: string; prevX: number; prevY: number } | null>(null);
   const selected = useRef(selectedId);
+
+  useEffect(() => {
+    zoomRef.current = zoom;
+    panRef.current = pan;
+  }, [zoom, pan]);
   useLayoutEffect(() => {
     selected.current = selectedId;
     const node = layout.nodeById.get(selectedId);
@@ -104,7 +116,9 @@ export default function GoldenHeritageTree({
     const w = el.clientWidth;
     const h = el.clientHeight - 74;
     const ratio = Math.min((w - 24) / layout.width, h / layout.height, 1);
-    const scale = reset ? 1 : Math.max(fit ? 0.06 : 0.82, Math.floor(ratio * 100) / 100);
+    const isNarrow = w < 680;
+    const minDefault = fit || isNarrow ? 0.25 : 0.78;
+    const scale = reset ? 1 : Math.max(fit ? 0.06 : minDefault, Math.floor(ratio * 100) / 100);
     const node = layout.nodeById.get(selected.current) ?? layout.nodes[0];
     const x = Math.max(0, (w - layout.width * scale) / 2);
     const y = Math.max(0, (h - layout.height * scale) / 2);
@@ -115,6 +129,84 @@ export default function GoldenHeritageTree({
       el.scrollTop = (node.y + node.height / 2) * scale + y - h / 2;
     });
   }, [layout]);
+
+  const applyZoomAtPoint = useCallback((nextRaw: number, clientX?: number, clientY?: number) => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const prevZoom = zoomRef.current;
+    const prevPan = panRef.current;
+    const next = Math.max(0.18, Math.min(2.2, Math.round(nextRaw * 100) / 100));
+    if (Math.abs(next - prevZoom) < 0.005) return;
+    const rect = el.getBoundingClientRect();
+    const cx = clientX !== undefined ? clientX - rect.left : el.clientWidth / 2;
+    const cy = clientY !== undefined ? clientY - rect.top : (el.clientHeight - 74) / 2;
+    const x = Math.max(0, el.clientWidth / 2 - (layout.width * next) / 2);
+    const y = Math.max(0, (el.clientHeight - 74) / 2 - (layout.height * next) / 2);
+    const left = ((el.scrollLeft + cx - prevPan.x) * next) / prevZoom - cx + x;
+    const top = ((el.scrollTop + cy - prevPan.y) * next) / prevZoom - cy + y;
+    zoomRef.current = next;
+    panRef.current = { x, y };
+    setPan({ x, y });
+    setZoom(next);
+    requestAnimationFrame(() => el.scrollTo({ left: Math.max(0, left), top: Math.max(0, top) }));
+  }, [layout.height, layout.width]);
+
+  // Native 2-finger pinch-to-zoom on mobile + Ctrl/trackpad wheel zoom
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length === 2) {
+        const dx = e.touches[1].clientX - e.touches[0].clientX;
+        const dy = e.touches[1].clientY - e.touches[0].clientY;
+        pinchRef.current = {
+          active: true,
+          startDist: Math.hypot(dx, dy) || 1,
+          startZoom: zoomRef.current,
+        };
+      }
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (e.touches.length === 2 && pinchRef.current.active) {
+        e.preventDefault();
+        const dx = e.touches[1].clientX - e.touches[0].clientX;
+        const dy = e.touches[1].clientY - e.touches[0].clientY;
+        const dist = Math.hypot(dx, dy) || 1;
+        const midX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+        const midY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+        const factor = dist / pinchRef.current.startDist;
+        applyZoomAtPoint(pinchRef.current.startZoom * factor, midX, midY);
+      }
+    };
+
+    const onTouchEnd = (e: TouchEvent) => {
+      if (e.touches.length < 2) {
+        pinchRef.current.active = false;
+      }
+    };
+
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      const delta = e.deltaY < 0 ? 0.12 : -0.12;
+      applyZoomAtPoint(zoomRef.current + delta, e.clientX, e.clientY);
+    };
+
+    el.addEventListener('touchstart', onTouchStart, { passive: true });
+    el.addEventListener('touchmove', onTouchMove, { passive: false });
+    el.addEventListener('touchend', onTouchEnd, { passive: true });
+    el.addEventListener('touchcancel', onTouchEnd, { passive: true });
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => {
+      el.removeEventListener('touchstart', onTouchStart);
+      el.removeEventListener('touchmove', onTouchMove);
+      el.removeEventListener('touchend', onTouchEnd);
+      el.removeEventListener('touchcancel', onTouchEnd);
+      el.removeEventListener('wheel', onWheel);
+    };
+  }, [applyZoomAtPoint]);
 
   useLayoutEffect(() => {
     const el = scrollRef.current;
