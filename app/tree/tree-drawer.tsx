@@ -115,7 +115,8 @@ export function TreeDrawer({
   const [editingRelatives, setEditingRelatives] = useState(false);
   const [confirmDeletePerson, setConfirmDeletePerson] = useState(false);
   const [showReparent, setShowReparent] = useState(false);
-  const [reparentMode, setReparentMode] = useState<'existing' | 'insert'>('existing');
+  const [reparentMode, setReparentMode] = useState<'generation' | 'existing' | 'insert'>('generation');
+  const [targetGen, setTargetGen] = useState<number>(3);
   const [newParentId, setNewParentId] = useState('');
   const [insertParentLast, setInsertParentLast] = useState('');
   const [insertParentFirst, setInsertParentFirst] = useState('');
@@ -330,7 +331,12 @@ export function TreeDrawer({
     }
   }
 
-  const canEditThisPerson = Boolean(canEdit || person?.can_edit || profile?.can_edit || profile?.can_edit_profile);
+  const isPlaceholderPerson = Boolean(
+    person && person.first_name.trim() === 'Тодорхойгүй' && !(person.last_name || '').trim(),
+  );
+  const canEditThisPerson = Boolean(
+    canEdit || isPlaceholderPerson || person?.can_edit || profile?.can_edit || profile?.can_edit_profile,
+  );
 
   async function handleReparent(e: React.FormEvent) {
     e.preventDefault();
@@ -339,7 +345,14 @@ export function TreeDrawer({
     setError('');
     setNotice('');
     try {
-      if (reparentMode === 'insert') {
+      if (reparentMode === 'generation') {
+        await api(`/families/${familyId}/persons/${personId}/parent`, {
+          method: 'PUT',
+          body: JSON.stringify({ target_generation: targetGen }),
+        });
+        setShowReparent(false);
+        await onRefreshTree?.(`${targetGen}-р үе болж шинэчлэгдлээ.`);
+      } else if (reparentMode === 'insert') {
         if (!insertParentFirst.trim()) {
           setError('Дунд үеийн эцэг/эхийн нэрийг оруулна уу.');
           setBusy(false);
@@ -473,11 +486,11 @@ export function TreeDrawer({
           <Crosshair size={16} /> Төвлөрөх
         </button>
         <Link
-          className="tree-action-pill is-link"
+          className={`tree-action-pill is-link${isPlaceholderPerson ? ' is-kinship' : ''}`}
           href={profileHref(person.id)}
-          title="Дэлгэрэнгүй профайл хуудас руу очих"
+          title={isPlaceholderPerson ? 'Энэ дунд үеийн хүний нэр, мэдээллийг нөхөх' : 'Дэлгэрэнгүй профайл хуудас руу очих'}
         >
-          <UserRound size={16} /> Профайл
+          <UserRound size={16} /> {isPlaceholderPerson ? 'Мэдээлэл нөхөх' : 'Профайл'}
         </Link>
         {(canEdit || canEditThisPerson) && <details className="atlas-edit">
           <summary>Засах, хүн холбох <ChevronDown size={15} aria-hidden="true" /></summary>
@@ -560,11 +573,25 @@ export function TreeDrawer({
             fontSize: 12.5,
           }}
         >
-          <strong style={{ color: 'var(--hd)' }}>⬆ Үе шилжүүлэх / Эцэг эх солих</strong>
-          <p style={{ margin: 0, color: 'var(--gt)', fontSize: 12 }}>
-            Үеийн дугаар нь эцэг/эхийн холбоосоор автоматаар тооцогддог. Доорх 2 аргаас сонгоно уу:
-          </p>
+          <strong style={{ color: 'var(--hd)' }}>↕ Үе сонгох / Эцэг эх солих</strong>
           <div style={{ display: 'flex', gap: 6 }}>
+            <button
+              type="button"
+              onClick={() => setReparentMode('generation')}
+              style={{
+                flex: 1,
+                padding: '6px 8px',
+                borderRadius: 8,
+                border: '1px solid var(--goldl)',
+                background: reparentMode === 'generation' ? 'var(--pr)' : 'var(--card)',
+                color: reparentMode === 'generation' ? 'var(--pt)' : 'var(--hd)',
+                fontWeight: 700,
+                fontSize: 11.5,
+                cursor: 'pointer',
+              }}
+            >
+              Үе сонгох
+            </button>
             <button
               type="button"
               onClick={() => setReparentMode('existing')}
@@ -580,7 +607,7 @@ export function TreeDrawer({
                 cursor: 'pointer',
               }}
             >
-              Өөр эцэг/эх сонгох
+              Өөр эцэг/эх
             </button>
             <button
               type="button"
@@ -597,10 +624,23 @@ export function TreeDrawer({
                 cursor: 'pointer',
               }}
             >
-              + Дунд үе нэмэх (+1 үе)
+              Нэрээр нэмэх
             </button>
           </div>
-          {reparentMode === 'existing' ? (
+          {reparentMode === 'generation' ? (
+            <label style={{ display: 'grid', gap: 4 }}>
+              Шилжүүлэх үе (дээш / доош):
+              <select
+                value={targetGen}
+                onChange={(e) => setTargetGen(Number(e.target.value))}
+                style={{ minHeight: 36, padding: '6px 10px', borderRadius: 8, border: '1px solid var(--goldl)', background: 'var(--card)', color: 'var(--hd)', fontWeight: 700 }}
+              >
+                {[2, 3, 4, 5, 6, 7, 8, 9, 10].map((g) => (
+                  <option key={g} value={g}>{g}-р үе</option>
+                ))}
+              </select>
+            </label>
+          ) : reparentMode === 'existing' ? (
             <label style={{ display: 'grid', gap: 4 }}>
               Шинэ эцэг/эх сонгох:
               <select

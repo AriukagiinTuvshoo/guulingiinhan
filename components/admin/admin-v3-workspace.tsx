@@ -410,6 +410,7 @@ export default function AdminV3Workspace() {
   const [adminInsertParentFirst, setAdminInsertParentFirst] = useState('');
   const [adminInsertParentGender, setAdminInsertParentGender] = useState<'male' | 'female' | 'unknown'>('unknown');
   const [adminReparentTargetId, setAdminReparentTargetId] = useState('');
+  const [adminTargetGeneration, setAdminTargetGeneration] = useState<number>(2);
   const [systemAudits, setSystemAudits] = useState<(AuditEntry & { actor_name?: string })[]>([]);
 
   // Temporary Archive (client-persisted soft hide until restored or trashed)
@@ -691,6 +692,33 @@ export default function AdminV3Workspace() {
     if (!q) return base;
     return base.filter((p) => personName(p).toLowerCase().includes(q));
   }, [peopleFilter, orphanPeople, incompletePeople, activePeople, search]);
+
+  const generationByPersonId = useMemo(() => {
+    const map = new Map<string, number>();
+    if (!tree) return map;
+    const parentsByChild = new Map<string, string[]>();
+    for (const edge of tree.parent_child_relationships) {
+      const list = parentsByChild.get(edge.child_id) ?? [];
+      list.push(edge.parent_id);
+      parentsByChild.set(edge.child_id, list);
+    }
+    const visiting = new Set<string>();
+    const compute = (id: string): number => {
+      const cached = map.get(id);
+      if (cached !== undefined) return cached;
+      if (visiting.has(id)) return 1;
+      visiting.add(id);
+      const parents = parentsByChild.get(id) ?? [];
+      const gen = parents.length === 0 ? 1 : 1 + Math.max(...parents.map(compute));
+      visiting.delete(id);
+      map.set(id, gen);
+      return gen;
+    };
+    for (const person of tree.persons) {
+      compute(person.id);
+    }
+    return map;
+  }, [tree]);
 
   useEffect(() => {
     if (tab === 'people' && (editingPerson || linkingPerson)) {
@@ -1499,6 +1527,28 @@ export default function AdminV3Workspace() {
     }
   }
 
+  async function handleAdminSetGeneration() {
+    if (!familyId || !linkingPerson || saving) return;
+    setSaving(true);
+    setError('');
+    try {
+      const res = await api<{ generation?: number; inserted_count?: number; cleaned_placeholders?: number }>(
+        `/families/${encodeURIComponent(familyId)}/persons/${encodeURIComponent(linkingPerson.id)}/parent`,
+        {
+          method: 'PUT',
+          body: JSON.stringify({ target_generation: adminTargetGeneration }),
+        },
+      );
+      await refreshFamilyData(familyId);
+      const targetGen = res?.generation ?? adminTargetGeneration;
+      showToast(`${personName(linkingPerson)} → ${targetGen}-р үе болж шинэчлэгдлээ!`);
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.validationMessage || cause.message : 'Үе өөрчилж чадсангүй.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function handleAdminReparentPerson() {
     if (!familyId || !linkingPerson || !adminReparentTargetId || saving) return;
     setSaving(true);
@@ -2290,6 +2340,8 @@ export default function AdminV3Workspace() {
                       {filteredPeople.map((p) => {
                         const pct = completenessScore(p);
                         const isOrphan = !connectedIds.has(p.id);
+                        const gen = generationByPersonId.get(p.id);
+                        const isPlaceholder = p.first_name.trim() === 'Тодорхойгүй' && !(p.last_name || '').trim();
                         return (
                           <tr key={p.id} className={isOrphan ? 'is-orphan' : ''}>
                             <td>
@@ -2303,9 +2355,12 @@ export default function AdminV3Workspace() {
                                   />
                                 </span>
                                 <div>
-                                  <strong>{personName(p)}</strong>
+                                  <strong>{personName(p)}</strong>{' '}
+                                  {gen !== undefined && !isOrphan && (
+                                    <span className="adv3-tag" style={{ fontSize: 11, padding: '1px 7px' }}>{gen}-р үе</span>
+                                  )}
                                   <div className="adv3-sub" style={{ margin: 0, fontSize: 12 }}>
-                                    {p.is_alive ? 'Амьд сэрүүн' : 'Бурхан болсон'}
+                                    {isPlaceholder ? 'Дунд үе · Нэр оруулах шаардлагатай' : p.is_alive ? 'Амьд сэрүүн' : 'Бурхан болсон'}
                                   </div>
                                 </div>
                               </div>
@@ -2353,6 +2408,8 @@ export default function AdminV3Workspace() {
                                     setLinkingPerson(p);
                                     setLinkTargetIds([]);
                                     setEditingPerson(null);
+                                    const currentGen = generationByPersonId.get(p.id) ?? 2;
+                                    setAdminTargetGeneration(Math.max(2, Math.min(10, currentGen)));
                                   }}
                                 >
                                   <Link2 size={13} /> {isOrphan ? 'Холбох' : 'Холбоос'}
@@ -2430,58 +2487,44 @@ export default function AdminV3Workspace() {
                         <button type="button" className="adv3-btn" onClick={() => { setLinkingPerson(null); setLinkTargetIds([]); }}>Хаах</button>
                       </div>
 
-                      {/* 1-Click Generation Shift (+1 Generation Down) & Re-Parent */}
+                      {/* Direct Generation Selector (Move UP or DOWN freely) & Re-Parent */}
                       <div style={{ marginBottom: 14, padding: 12, borderRadius: 12, background: 'var(--bg2)', border: '1px solid var(--goldl)' }}>
-                        <strong style={{ display: 'block', fontSize: 13, color: 'var(--hd)', marginBottom: 8 }}>
-                          ⬇ Үе шилжүүлэх (+1 үе доошлуулах)
-                        </strong>
-                        <div className="adv3-form-grid">
-                          <label>
-                            Дунд үеийн овог
-                            <input
-                              value={adminInsertParentLast}
-                              onChange={(e) => setAdminInsertParentLast(e.target.value)}
-                              placeholder="Заавал биш"
-                              disabled={saving}
-                            />
-                          </label>
-                          <label>
-                            Дунд үеийн нэр
-                            <input
-                              value={adminInsertParentFirst}
-                              onChange={(e) => setAdminInsertParentFirst(e.target.value)}
-                              placeholder="Хоосон бол «Тодорхойгүй» үүснэ"
-                              disabled={saving}
-                            />
-                          </label>
-                          <label>
-                            Хүйс
-                            <select
-                              value={adminInsertParentGender}
-                              onChange={(e) => setAdminInsertParentGender(e.target.value as 'male' | 'female' | 'unknown')}
-                              disabled={saving}
-                            >
-                              <option value="male">Эрэгтэй</option>
-                              <option value="female">Эмэгтэй</option>
-                              <option value="unknown">Тодорхойгүй</option>
-                            </select>
-                          </label>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
+                          <strong style={{ fontSize: 13, color: 'var(--hd)' }}>
+                            ↕ Үе сонгох (дээш / доош шилжүүлэх)
+                          </strong>
+                          {generationByPersonId.get(linkingPerson.id) !== undefined && (
+                            <span className="adv3-tag is-ok">
+                              Одоогийн үе: {generationByPersonId.get(linkingPerson.id)}-р үе
+                            </span>
+                          )}
                         </div>
-                        <div style={{ marginTop: 10, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                          <select
+                            aria-label="Шилжүүлэх үе сонгох"
+                            value={adminTargetGeneration}
+                            onChange={(e) => setAdminTargetGeneration(Number(e.target.value))}
+                            disabled={saving}
+                            style={{ minHeight: 38, padding: '6px 12px', borderRadius: 10, border: '1px solid var(--goldl)', background: 'var(--bg)', color: 'var(--hd)', fontWeight: 700, fontSize: 13 }}
+                          >
+                            {[2, 3, 4, 5, 6, 7, 8, 9, 10].map((g) => (
+                              <option key={g} value={g}>{g}-р үе</option>
+                            ))}
+                          </select>
                           <button
                             type="button"
                             className="adv3-btn is-primary"
-                            disabled={saving}
-                            onClick={() => void handleAdminInsertIntermediateParent()}
+                            disabled={saving || adminTargetGeneration === generationByPersonId.get(linkingPerson.id)}
+                            onClick={() => void handleAdminSetGeneration()}
                           >
-                            ⬇ +1 үе доошлуулах (дунд үе нэмэх)
+                            Үе хадгалах
                           </button>
                           <select
                             aria-label="Өөр эцэг/эх рүү шилжүүлэх"
                             value={adminReparentTargetId}
                             onChange={(e) => setAdminReparentTargetId(e.target.value)}
                             disabled={saving}
-                            style={{ minHeight: 36, padding: '4px 10px', borderRadius: 10, border: '1px solid var(--goldl)', background: 'var(--bg)', color: 'var(--hd)', fontSize: 12.5 }}
+                            style={{ minHeight: 38, padding: '6px 10px', borderRadius: 10, border: '1px solid var(--goldl)', background: 'var(--bg)', color: 'var(--hd)', fontSize: 12.5 }}
                           >
                             <option value="">Эсвэл өөр эцэг/эх сонгох…</option>
                             {activePeople
@@ -2501,6 +2544,9 @@ export default function AdminV3Workspace() {
                             </button>
                           )}
                         </div>
+                        <p className="adv3-sub" style={{ margin: '8px 0 0', fontSize: 11.5 }}>
+                          Доошлуулбал дунд нь «Тодорхойгүй» үе автоматаар үүснэ (дараа нь нэр/мэдээллийг нь нөхөж болно). Буцааж дээшлүүлбэл хоосон «Тодорхойгүй» автоматаар цэвэрлэгдэнэ.
+                        </p>
                       </div>
 
                       {/* Existing Relationships with 1-Click Unlink */}

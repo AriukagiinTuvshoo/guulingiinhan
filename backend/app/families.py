@@ -924,9 +924,15 @@ def _audit(
     )
 
 
+def _is_placeholder_person(person: Person) -> bool:
+    return person.first_name.strip() == "Тодорхойгүй" and not (person.last_name or "").strip()
+
+
 def _can_edit_person(db: Session, family_id: UUID, person: Person, user: User) -> bool:
     member, _ = _member(db, family_id, user)
     if member.role in {"owner", "editor"} or person.created_by == user.id:
+        return True
+    if _is_placeholder_person(person) and not person_is_minor(person):
         return True
     return (
         db.scalar(
@@ -1616,6 +1622,8 @@ def _can_edit_person_profile(db: Session, family_id: UUID, person: Person, user:
     ) is not None
     if person_is_minor(person):
         return has_guardian_scope(db, user.id, family_id, person.id, "edit_profile")
+    if member is not None and _is_placeholder_person(person):
+        return True
     return (member is not None and member.role in {"owner", "editor"}) or linked or person.created_by == user.id
 
 
@@ -1813,6 +1821,7 @@ def update_person(
         or linked_to_user is not None
         or created_by_user
         or people_grant
+        or _is_placeholder_person(person)
     )
     has_scoped_edit = (
         has_guardian_scope(db, user.id, family_id, person.id, "edit_profile")
@@ -2439,9 +2448,72 @@ def update_parent_child(
 
 class PersonReparentInput(BaseModel):
     parent_id: UUID | None = None
+    target_generation: int | None = Field(default=None, ge=2, le=12)
     insert_parent_first_name: str | None = Field(default=None, max_length=120)
     insert_parent_last_name: str = Field(default="", max_length=120)
     insert_parent_gender: str = Field(default="unknown", pattern="^(male|female|unknown|other)$")
+
+
+def _compute_generation_depth(
+    person_id: UUID, parents_by_child: dict[UUID, list[UUID]]
+) -> int:
+    """Return 1-based generation depth (top-most ancestor = 1)."""
+    memo: dict[UUID, int] = {}
+    visiting: set[UUID] = set()
+
+    def depth(pid: UUID) -> int:
+        if pid in memo:
+            return memo[pid]
+        if pid in visiting:
+            return 1
+        visiting.add(pid)
+        parents = parents_by_child.get(pid, [])
+        res = 1 if not parents else 1 + max(depth(p) for p in parents)
+        visiting.remove(pid)
+        memo[pid] = res
+        return res
+
+    return depth(person_id)
+
+
+def _cleanup_empty_placeholder(
+    db: Session, family_id: UUID, family: Family, candidate_id: UUID
+) -> bool:
+    """Remove an unused 'Тодорхойгүй' placeholder when moving a descendant back up."""
+    if family.root_person_id == candidate_id:
+        return False
+    candidate = db.get(Person, candidate_id)
+    if candidate is None or not _is_placeholder_person(candidate):
+        return False
+    has_references = any((
+        db.scalar(select(ParentChildRelationship.id).where(
+            ParentChildRelationship.parent_id == candidate_id
+        ).limit(1)),
+        db.scalar(select(Marriage.id).where(
+            or_(Marriage.person_1_id == candidate_id, Marriage.person_2_id == candidate_id),
+            Marriage.deleted_at.is_(None),
+        ).limit(1)),
+        db.scalar(select(UserPersonLink.id).where(UserPersonLink.person_id == candidate_id).limit(1)),
+        db.scalar(select(StoryPerson.id).where(
+            StoryPerson.family_id == family_id, StoryPerson.person_id == candidate_id
+        ).limit(1)),
+        db.scalar(select(ArchivePerson.id).where(
+            ArchivePerson.family_id == family_id, ArchivePerson.person_id == candidate_id
+        ).limit(1)),
+        db.scalar(select(MemoryPersonTag.id).where(MemoryPersonTag.person_id == candidate_id).limit(1)),
+        db.scalar(select(PhotoPersonTag.id).where(PhotoPersonTag.person_id == candidate_id).limit(1)),
+        db.scalar(select(Biography.id).where(Biography.person_id == candidate_id).limit(1)),
+        db.scalar(select(LifeEvent.id).where(LifeEvent.person_id == candidate_id).limit(1)),
+    ))
+    if has_references:
+        return False
+    db.execute(delete(ParentChildRelationship).where(ParentChildRelationship.child_id == candidate_id))
+    db.execute(
+        delete(FamilyPerson).where(
+            FamilyPerson.family_id == family_id, FamilyPerson.person_id == candidate_id
+        )
+    )
+    return True
 
 
 @router.put("/{family_id}/persons/{person_id}/parent")
@@ -2452,8 +2524,11 @@ def set_person_parent(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Re-parent a person (or insert a missing intermediate parent) to adjust their generation."""
+    """Re-parent a person, insert intermediate parent(s), or directly set target generation."""
     db.execute(select(Family.id).where(Family.id == family_id).with_for_update())
+    family = db.get(Family, family_id)
+    if family is None:
+        raise HTTPException(status_code=404, detail="Гэр бүл олдсонгүй.")
     person = _person_in_family(db, family_id, person_id)
     _assert_person_visible(db, person, user)
     if not _can_edit_person(db, family_id, person, user):
@@ -2468,6 +2543,123 @@ def set_person_parent(
             ParentChildRelationship.parent_id.in_(family_pids),
         )
     ).all()
+
+    # Mode C: Direct target generation shift (both DOWN via placeholders and UP with cleanup)
+    if body.target_generation is not None:
+        all_edges = db.scalars(
+            select(ParentChildRelationship).where(
+                ParentChildRelationship.parent_id.in_(family_pids),
+                ParentChildRelationship.child_id.in_(family_pids),
+            )
+        ).all()
+        parents_by_child: dict[UUID, list[UUID]] = {}
+        for edge in all_edges:
+            parents_by_child.setdefault(edge.child_id, []).append(edge.parent_id)
+        current_gen = _compute_generation_depth(person.id, parents_by_child)
+        delta = body.target_generation - current_gen
+        if delta == 0:
+            return {"status": "ok", "generation": current_gen}
+        if delta > 0:
+            old_parent_ids = [e.parent_id for e in existing_edges]
+            for e in existing_edges:
+                db.delete(e)
+            db.flush()
+            prev_parent_ids = old_parent_ids
+            last_placeholder: Person | None = None
+            for _ in range(delta):
+                ph = Person(
+                    id=uuid4(),
+                    first_name="Тодорхойгүй",
+                    last_name="",
+                    gender="unknown",
+                    is_alive=True,
+                    visibility="family",
+                    search_first_name=normalize_search_name("Тодорхойгүй"),
+                    search_last_name="",
+                    created_by=user.id,
+                )
+                db.add(ph)
+                db.flush()
+                db.add(FamilyPerson(id=uuid4(), family_id=family_id, person_id=ph.id, added_by=user.id))
+                for pid in prev_parent_ids:
+                    db.add(
+                        ParentChildRelationship(
+                            id=uuid4(),
+                            parent_id=pid,
+                            child_id=ph.id,
+                            relationship_type="biological",
+                            created_by=user.id,
+                        )
+                    )
+                prev_parent_ids = [ph.id]
+                last_placeholder = ph
+            if last_placeholder is not None:
+                db.add(
+                    ParentChildRelationship(
+                        id=uuid4(),
+                        parent_id=last_placeholder.id,
+                        child_id=person.id,
+                        relationship_type="biological",
+                        created_by=user.id,
+                    )
+                )
+            _audit(db, user, family_id, "relationship.parent_child.created", "person", person.id)
+            db.commit()
+            return {
+                "status": "ok",
+                "generation": body.target_generation,
+                "inserted_count": delta,
+                "new_parent_id": str(last_placeholder.id) if last_placeholder else None,
+            }
+
+        # delta < 0: Move UP by |delta| steps along the deepest ancestor chain
+        steps_up = -delta
+        current_nodes = [e.parent_id for e in existing_edges]
+        if not current_nodes:
+            raise HTTPException(status_code=422, detail="Дээд үеийн эцэг/эх байхгүй тул дээшлүүлэх боломжгүй.")
+        bypassed: list[UUID] = []
+        target_ancestors: list[UUID] = []
+        cursor_ids = current_nodes
+        for _ in range(steps_up):
+            bypassed.extend(cursor_ids)
+            next_parents: list[UUID] = []
+            for cid in cursor_ids:
+                for p in parents_by_child.get(cid, []):
+                    if p not in next_parents:
+                        next_parents.append(p)
+            if not next_parents:
+                raise HTTPException(
+                    status_code=422,
+                    detail="Сонгосон үе рүү дээшлүүлэхэд дээд өвөг дээдэс хүрэлцэхгүй байна.",
+                )
+            target_ancestors = next_parents
+            cursor_ids = next_parents
+
+        for e in existing_edges:
+            db.delete(e)
+        db.flush()
+        for anc_id in target_ancestors:
+            db.add(
+                ParentChildRelationship(
+                    id=uuid4(),
+                    parent_id=anc_id,
+                    child_id=person.id,
+                    relationship_type="biological",
+                    created_by=user.id,
+                )
+            )
+        db.flush()
+        cleaned = 0
+        for candidate_id in bypassed:
+            if _cleanup_empty_placeholder(db, family_id, family, candidate_id):
+                cleaned += 1
+        _audit(db, user, family_id, "relationship.parent_child.created", "person", person.id)
+        db.commit()
+        return {
+            "status": "ok",
+            "generation": body.target_generation,
+            "cleaned_placeholders": cleaned,
+        }
 
     # Mode B: Insert a new intermediate parent between current parent(s) and this person
     if body.insert_parent_first_name and body.insert_parent_first_name.strip():

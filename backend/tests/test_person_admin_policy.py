@@ -127,3 +127,64 @@ def test_creator_member_can_edit_own_created_relative_but_not_others(client, dat
     client.post("/api/v1/auth/login", json={"email": "other-member@example.com", "password": TEST_PASSWORD})
     assert client.get(rel_endpoint).json()["can_edit_profile"] is False
     assert client.patch(rel_endpoint, json={"first_name": "Should Be Blocked"}).status_code == 403
+
+
+
+def test_target_generation_down_up_placeholder_editing_and_force_delete(client, database):
+    register_verified(client, "gen-owner@example.com")
+    family_id = client.post("/api/v1/families", json={"name": "Үе шилжүүлэх туршилт"}).json()["id"]
+    yadam = client.post(f"/api/v1/families/{family_id}/persons", json={"first_name": "Ядамсүрэн", "gender": "male"}).json()
+    baavai = client.post(f"/api/v1/families/{family_id}/persons", json={"first_name": "Баавай", "gender": "female"}).json()
+    dagmidmaa = client.post(f"/api/v1/families/{family_id}/persons", json={"first_name": "Дагмидмаа", "gender": "female"}).json()
+    tuvshoo = client.post(f"/api/v1/families/{family_id}/persons", json={"first_name": "Түвшинтулга", "gender": "male"}).json()
+    client.post(f"/api/v1/families/{family_id}/relationships/parent-child", json={"parent_id": yadam["id"], "child_id": baavai["id"]})
+    client.post(f"/api/v1/families/{family_id}/relationships/parent-child", json={"parent_id": baavai["id"], "child_id": dagmidmaa["id"]})
+    client.post(f"/api/v1/families/{family_id}/relationships/parent-child", json={"parent_id": dagmidmaa["id"], "child_id": tuvshoo["id"]})
+
+    # Shift Дагмидмаа from 3 -> 4 (inserts 1 placeholder 'Тодорхойгүй' at gen 3)
+    down = client.put(
+        f"/api/v1/families/{family_id}/persons/{dagmidmaa['id']}/parent",
+        json={"target_generation": 4},
+    )
+    assert down.status_code == 200, down.text
+    down_data = down.json()
+    assert down_data["generation"] == 4
+    assert down_data["inserted_count"] == 1
+    placeholder_id = down_data["new_parent_id"]
+    assert placeholder_id
+
+    # Shift back UP 4 -> 3 (auto-cleans empty placeholder 'Тодорхойгүй')
+    up = client.put(
+        f"/api/v1/families/{family_id}/persons/{dagmidmaa['id']}/parent",
+        json={"target_generation": 3},
+    )
+    assert up.status_code == 200, up.text
+    assert up.json()["generation"] == 3
+    assert up.json()["cleaned_placeholders"] == 1
+    remaining_ids = {p["id"] for p in client.get(f"/api/v1/families/{family_id}/persons").json()}
+    assert placeholder_id not in remaining_ids
+
+    # Shift down again 3 -> 4 and verify a regular member can fill in 'Тодорхойгүй'
+    down2 = client.put(
+        f"/api/v1/families/{family_id}/persons/{dagmidmaa['id']}/parent",
+        json={"target_generation": 4},
+    )
+    ph2_id = down2.json()["new_parent_id"]
+    register_verified(client, "gen-member@example.com")
+    member_uid = UUID(client.get("/api/v1/auth/me").json()["id"])
+    with database.begin() as db:
+        db.add(FamilyMember(family_id=UUID(family_id), user_id=member_uid, role="member"))
+    fill_res = client.patch(
+        f"/api/v1/families/{family_id}/persons/{ph2_id}",
+        json={"first_name": "Чермон", "gender": "male"},
+    )
+    assert fill_res.status_code == 200, fill_res.text
+    # Once named, a non-creator regular member can no longer overwrite it
+    assert client.patch(
+        f"/api/v1/families/{family_id}/persons/{ph2_id}",
+        json={"first_name": "Overwrite"},
+    ).status_code == 403
+
+    # Owner can force-delete a connected person cleanly into Trash
+    assert client.post("/api/v1/auth/login", json={"email": "gen-owner@example.com", "password": TEST_PASSWORD}).status_code == 200
+    assert client.delete(f"/api/v1/families/{family_id}/persons/{tuvshoo['id']}?force=true").status_code == 204
