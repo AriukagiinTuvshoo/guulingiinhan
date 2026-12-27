@@ -915,6 +915,48 @@ def merge_duplicate_persons(
             existing_pc.add((new_parent, new_child))
             moved_relationships += 1
 
+    # 2b. If primary now has both a real parent and an auto-generated 'Тодорхойгүй' placeholder parent,
+    # detach the placeholder parent and clean it up if unused.
+    db.flush()
+    primary_parent_edges = db.scalars(
+        select(ParentChildRelationship).where(ParentChildRelationship.child_id == primary.id)
+    ).all()
+    if len(primary_parent_edges) > 1:
+        parent_objs = {
+            p.id: p
+            for p in db.scalars(
+                select(Person).where(Person.id.in_([e.parent_id for e in primary_parent_edges]))
+            ).all()
+        }
+
+        def _is_ph(p: Person | None) -> bool:
+            return p is not None and p.first_name.strip() == "Тодорхойгүй" and not (p.last_name or "").strip()
+
+        has_real_parent = any(not _is_ph(parent_objs.get(e.parent_id)) for e in primary_parent_edges)
+        if has_real_parent:
+            for edge in primary_parent_edges:
+                ph = parent_objs.get(edge.parent_id)
+                if _is_ph(ph) and ph is not None and family.root_person_id != ph.id:
+                    db.delete(edge)
+                    db.flush()
+                    still_used = any((
+                        db.scalar(select(ParentChildRelationship.id).where(
+                            ParentChildRelationship.parent_id == ph.id
+                        ).limit(1)),
+                        db.scalar(select(Marriage.id).where(
+                            or_(Marriage.person_1_id == ph.id, Marriage.person_2_id == ph.id),
+                            Marriage.deleted_at.is_(None),
+                        ).limit(1)),
+                        db.scalar(select(UserPersonLink.id).where(UserPersonLink.person_id == ph.id).limit(1)),
+                    ))
+                    if not still_used:
+                        db.execute(delete(ParentChildRelationship).where(ParentChildRelationship.child_id == ph.id))
+                        db.execute(
+                            delete(FamilyPerson).where(
+                                FamilyPerson.family_id == family_id, FamilyPerson.person_id == ph.id
+                            )
+                        )
+
     # 3. Re-point Marriage (deduplicating & skipping self-marriage)
     moved_marriages = 0
     existing_marriages = {

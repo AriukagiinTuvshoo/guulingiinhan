@@ -1203,23 +1203,59 @@ def approve_onboarding_request(
     else:
         anchor_id = UUID(meta["anchor_person_id"]) if meta.get("anchor_person_id") else req.father_person_id
 
-        # 1. Create requesting user's own Person profile (created_by = req.user_id)
-        self_person = Person(
-            id=uuid4(),
-            first_name=req.first_name,
-            last_name=req.last_name,
-            gender=req.gender or "unknown",
-            birth_date=req.birth_date,
-            birth_place=req.birth_place,
-            is_alive=True,
-            visibility="family",
-            search_first_name=normalize_search_name(req.first_name),
-            search_last_name=normalize_search_name(req.last_name),
-            created_by=req.user_id,
+        # 1. Reuse an existing unlinked Person in this family if normalized name & birth year match
+        norm_first = normalize_search_name(req.first_name)
+        norm_last = normalize_search_name(req.last_name)
+        linked_pids = set(
+            db.scalars(
+                select(UserPersonLink.person_id)
+                .join(FamilyPerson, FamilyPerson.person_id == UserPersonLink.person_id)
+                .where(FamilyPerson.family_id == req.family_id)
+            ).all()
         )
-        db.add(self_person)
-        db.flush()
-        db.add(FamilyPerson(id=uuid4(), family_id=req.family_id, person_id=self_person.id, added_by=actor.id))
+        candidates = db.scalars(
+            select(Person)
+            .join(FamilyPerson, FamilyPerson.person_id == Person.id)
+            .where(
+                FamilyPerson.family_id == req.family_id,
+                Person.search_first_name == norm_first,
+                Person.search_last_name == norm_last,
+            )
+        ).all()
+        matched_existing: list[Person] = []
+        for cand in candidates:
+            if cand.id in linked_pids:
+                continue
+            if req.birth_date and cand.birth_date and req.birth_date.year != cand.birth_date.year:
+                continue
+            matched_existing.append(cand)
+
+        if len(matched_existing) == 1:
+            self_person = matched_existing[0]
+            if not self_person.birth_date and req.birth_date:
+                self_person.birth_date = req.birth_date
+            if not self_person.birth_place and req.birth_place:
+                self_person.birth_place = req.birth_place
+            if self_person.gender == "unknown" and req.gender:
+                self_person.gender = req.gender
+        else:
+            # Create requesting user's own Person profile (created_by = req.user_id)
+            self_person = Person(
+                id=uuid4(),
+                first_name=req.first_name,
+                last_name=req.last_name,
+                gender=req.gender or "unknown",
+                birth_date=req.birth_date,
+                birth_place=req.birth_place,
+                is_alive=True,
+                visibility="family",
+                search_first_name=norm_first,
+                search_last_name=norm_last,
+                created_by=req.user_id,
+            )
+            db.add(self_person)
+            db.flush()
+            db.add(FamilyPerson(id=uuid4(), family_id=req.family_id, person_id=self_person.id, added_by=actor.id))
 
         # 2. Ensure requesting user is a regular member of the clan family + linked to self_person
         existing_member = db.scalar(
@@ -1236,16 +1272,26 @@ def approve_onboarding_request(
         if not existing_link:
             db.add(UserPersonLink(id=uuid4(), user_id=req.user_id, person_id=self_person.id, linked_by=actor.id))
 
-        # 3. Attach missing parent(s) cleanly without spouse-as-child chaining
-        direct_parent_ids = _attach_parents(
-            db,
-            anchor_id,
-            self_person.id,
-            parent_relatives,
-            _create_relative_person,
-            actor.id,
-            missing_generations,
+        # 3. Attach missing parent(s) cleanly without duplicating existing parent links
+        existing_parent_ids = list(
+            db.scalars(
+                select(ParentChildRelationship.parent_id).where(
+                    ParentChildRelationship.child_id == self_person.id
+                )
+            ).all()
         )
+        if existing_parent_ids and not parent_relatives:
+            direct_parent_ids = existing_parent_ids
+        else:
+            direct_parent_ids = _attach_parents(
+                db,
+                anchor_id,
+                self_person.id,
+                parent_relatives,
+                _create_relative_person,
+                actor.id,
+                missing_generations,
+            )
 
         # 4. Attach spouse / child / sibling relatives
         _attach_other_relatives(

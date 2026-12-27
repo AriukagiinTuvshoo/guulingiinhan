@@ -154,3 +154,61 @@ def test_guided_clan_onboarding_approve_auto_account_permissions_and_ban(client,
     test_fam = client.post("/api/v1/families", json={"name": "BATAA turshilt 1"}).json()
     del_fam = client.delete(f"/api/v1/admin/families/{test_fam['id']}")
     assert del_fam.status_code == 204
+
+
+
+def test_onboarding_reuses_existing_unlinked_person_and_merge_cleans_placeholder(client, database, email_provider):
+    admin_id = _register(client, email_provider, "dedup-master@example.com")
+    with database.begin() as db:
+        db.add(AdminGrant(user_id=admin_id, role="SUPER_ADMIN"))
+    _login(client, "dedup-master@example.com")
+
+    fam = client.post("/api/v1/families", json={"name": "Нэгтгэл туршилт"}).json()
+    fid = fam["id"]
+    baavai = client.post(f"/api/v1/families/{fid}/persons", json={"first_name": "Баавай", "gender": "female"}).json()
+    daariimaa = client.post(f"/api/v1/families/{fid}/persons", json={"first_name": "Даариймаа", "last_name": "Цэнд-Аюуш", "gender": "female"}).json()
+    ph = client.post(f"/api/v1/families/{fid}/persons", json={"first_name": "Тодорхойгүй", "gender": "unknown"}).json()
+    dag_real = client.post(f"/api/v1/families/{fid}/persons", json={"first_name": "Дагмидмаа", "last_name": "Чермон", "gender": "female", "birth_date": "1979-01-01"}).json()
+    dag_dup = client.post(f"/api/v1/families/{fid}/persons", json={"first_name": "ДАГМИДМАА", "last_name": "ЧЕРМОН", "gender": "female", "birth_date": "1979-01-01"}).json()
+    tuvshoo = client.post(f"/api/v1/families/{fid}/persons", json={"first_name": "Түвшинтулга", "gender": "male"}).json()
+
+    client.post(f"/api/v1/families/{fid}/relationships/parent-child", json={"parent_id": baavai["id"], "child_id": daariimaa["id"]})
+    client.post(f"/api/v1/families/{fid}/relationships/parent-child", json={"parent_id": baavai["id"], "child_id": ph["id"]})
+    client.post(f"/api/v1/families/{fid}/relationships/parent-child", json={"parent_id": daariimaa["id"], "child_id": dag_real["id"]})
+    client.post(f"/api/v1/families/{fid}/relationships/parent-child", json={"parent_id": ph["id"], "child_id": dag_dup["id"]})
+    client.post(f"/api/v1/families/{fid}/relationships/parent-child", json={"parent_id": dag_dup["id"], "child_id": tuvshoo["id"]})
+    with database.begin() as db:
+        f = db.get(Family, UUID(fid))
+        f.root_person_id = UUID(baavai["id"])
+
+    # Merge dag_dup into dag_real -> moves tuvshoo AND cleans up empty 'Тодорхойгүй' parent!
+    merge = client.post(
+        f"/api/v1/admin/families/{fid}/persons/merge",
+        json={"primary_person_id": dag_real["id"], "duplicate_person_id": dag_dup["id"]},
+    )
+    assert merge.status_code == 200, merge.text
+    remaining = {p["id"] for p in client.get(f"/api/v1/families/{fid}/persons").json()}
+    assert dag_dup["id"] not in remaining
+    assert ph["id"] not in remaining
+    assert dag_real["id"] in remaining
+
+    # Now a new user registers as 'Чермон Дагмидмаа' (1979) -> onboarding approval links to existing dag_real!
+    _register(client, email_provider, "dagmidmaa@example.com")
+    _login(client, "dagmidmaa@example.com")
+    req = client.post(
+        "/api/v1/clan/onboarding/requests",
+        json={
+            "branch_person_id": daariimaa["id"],
+            "anchor_person_id": daariimaa["id"],
+            "claimed_generation": 3,
+            "first_name": "Дагмидмаа",
+            "last_name": "Чермон",
+            "gender": "female",
+            "birth_date": "1979-01-01",
+        },
+    )
+    assert req.status_code == 201, req.text
+    _login(client, "dedup-master@example.com")
+    approved = client.post(f"/api/v1/admin/clan/onboarding/requests/{req.json()['id']}/approve", json={})
+    assert approved.status_code == 200, approved.text
+    assert approved.json()["self_person_id"] == dag_real["id"]

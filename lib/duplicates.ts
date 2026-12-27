@@ -78,7 +78,13 @@ export function findDuplicatePeople(people: MinimalPersonForAnalysis[]): Duplica
       const pA = people[i];
       const pB = people[j];
 
-      if (pA.gender && pB.gender && pA.gender !== pB.gender) {
+      if (
+        pA.gender &&
+        pB.gender &&
+        pA.gender !== 'unknown' &&
+        pB.gender !== 'unknown' &&
+        pA.gender !== pB.gender
+      ) {
         continue;
       }
 

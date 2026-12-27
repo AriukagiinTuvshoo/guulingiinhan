@@ -2144,10 +2144,10 @@ export default function AdminV3Workspace() {
                   {adminIdentity.role === 'SUPER_ADMIN' && (
                     <button
                       type="button"
-                      className="adv3-btn"
+                      className={`adv3-btn${duplicateCandidates.length > 0 ? ' is-primary' : ''}`}
                       onClick={() => setShowDuplicatePanel((v) => !v)}
                     >
-                      <GitMerge size={15} /> Давхардал илрүүлэх ({duplicateCandidates.length})
+                      <GitMerge size={15} /> Давхардал нэгтгэх ({duplicateCandidates.length})
                     </button>
                   )}
                   <button type="button" className="adv3-btn is-primary" onClick={() => setShowAddPerson((v) => !v)}>
@@ -2156,6 +2156,18 @@ export default function AdminV3Workspace() {
                 </div>
               </div>
               <MongolianOrnamentBand />
+
+              {!showDuplicatePanel && duplicateCandidates.length > 0 && adminIdentity.role === 'SUPER_ADMIN' && (
+                <div className="adv3-card" style={{ marginBottom: 14, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                  <span>
+                    <strong>Давхардсан хүн илэрлээ ({duplicateCandidates.length}):</strong>{' '}
+                    {duplicateCandidates.map((pair) => `${personName(pair.personA as Person)} ↔ ${personName(pair.personB as Person)}`).join(', ')}
+                  </span>
+                  <button type="button" className="adv3-btn is-primary" onClick={() => setShowDuplicatePanel(true)}>
+                    <GitMerge size={14} /> 1 хүн болгож нэгтгэх →
+                  </button>
+                </div>
+              )}
 
               {showDuplicatePanel && adminIdentity.role === 'SUPER_ADMIN' && (
                 <section className="adv3-card" style={{ marginBottom: 16 }}>
