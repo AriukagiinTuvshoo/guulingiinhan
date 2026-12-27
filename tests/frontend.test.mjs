@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 function verify(env) {
@@ -42,4 +43,9 @@ test('custom site domain must be a bare HTTPS origin', () => {
   for (const site of ['http://family.example.test', 'https://family.example.test/api/v1', 'invalid']) {
     assert.equal(verify({ ...env, NEXT_PUBLIC_SITE_URL: site }).status, 1);
   }
+});
+
+test('edge API proxy forwards X-File-Name header for image uploads', () => {
+  const source = readFileSync('app/api/v1/[...path]/route.ts', 'utf8');
+  assert.match(source, /'x-file-name'/);
 });

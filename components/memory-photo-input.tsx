@@ -1,6 +1,7 @@
 'use client';
 
 import { ChangeEvent, useEffect, useState } from 'react';
+import { IMAGE_ACCEPT } from '../lib/image-upload';
 import { memoryDraftError } from '../lib/memory-draft';
 
 type Props = {
@@ -53,16 +54,16 @@ export default function MemoryPhotoInput({
         <input
           id={id}
           type="file"
-          accept="image/jpeg,image/png,image/webp,image/heic,image/heif"
+          accept={IMAGE_ACCEPT}
           multiple
           hidden
           disabled={disabled}
           aria-describedby={`${id}-help`}
           onChange={choose}
         />
-        <strong>📷 Зураг сонгох эсвэл энд дарж оруулна уу</strong>
+        <strong>📷 Зураг сонгох</strong>
         <small id={`${id}-help`}>
-          JPG, PNG, WebP · 10 МБ хүртэл · Нэг удаад 20 зураг хүртэл
+          JPG, PNG, WebP, HEIC, GIF, BMP · 20 хүртэл зураг
         </small>
       </label>
       {error && <p role="alert" className="memory-photo-input-error">{error}</p>}

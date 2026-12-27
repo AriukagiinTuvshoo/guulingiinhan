@@ -343,8 +343,8 @@ function ProfilePageContent() {
     const file = input.files?.[0];
     input.value = '';
     if (!file || !family || !id || mutationBusy) return;
-    if (file.size > 10 * 1024 * 1024) {
-      setError('Зураг 10 MB-аас бага байх ёстой.');
+    if (file.size > 25 * 1024 * 1024) {
+      setError('Зураг 25 МБ-аас бага байх ёстой.');
       return;
     }
     const requestId = profileRequestRef.current;
@@ -379,8 +379,8 @@ function ProfilePageContent() {
       setNotice('Профайл зургийг шинэчиллээ.');
     } catch (cause) {
       if (requestId === profileRequestRef.current && mutationId === mutationRequestRef.current) {
-        setError(cause instanceof Error && !(cause instanceof ApiError) ? cause.message : cause instanceof ApiError && [401, 403, 404, 413, 415, 422, 429].includes(cause.status)
-          ? cause.message
+        setError(cause instanceof Error && !(cause instanceof ApiError) ? cause.message : cause instanceof ApiError
+          ? (cause.validationMessage || cause.message)
           : 'Зургийг хадгалж чадсангүй. Дахин оролдоно уу.');
       }
     } finally {
@@ -518,7 +518,7 @@ function ProfilePageContent() {
                     accept={IMAGE_ACCEPT}
                     onChange={(event) => void uploadProfilePhoto(event)}
                     disabled={mutationBusy}
-                    aria-label="JPEG, PNG эсвэл WebP зураг сонгох"
+                    aria-label="Зураг сонгох"
                   />
                 </label>
                 {person.profile_photo_url && (
@@ -537,10 +537,9 @@ function ProfilePageContent() {
             )}
           </div>
           <div className="profile-identity">
-            <p className="eyebrow">ГУУЛИНГИЙНХАН · ХҮНИЙ ТОВЧОО</p>
             <h1>{personName(person) || 'Нэргүй хүн'}</h1>
             <p className="profile-life">
-              {birthDeath || 'Амьдралын огноо бүртгэгдээгүй'}
+              {birthDeath || 'Огноо тодорхойгүй'}
             </p>
             {person.nickname && <p className="profile-nickname">“{person.nickname}”</p>}
             <div className="profile-actions">
@@ -560,15 +559,15 @@ function ProfilePageContent() {
           <div className="card profile-card profile-timeline-card"><PersonTimeline key={`${family}-${person.id}`} familyId={family} personId={person.id} /></div>
           <section className="card profile-card">
             <div className="profile-card-heading">
-              <div><p className="eyebrow">ҮНДСЭН МЭДЭЭЛЭЛ</p><h2>Үндсэн мэдээлэл</h2></div>
+              <div><h2>Үндсэн мэдээлэл</h2></div>
             </div>
             <dl className="profile-facts">
               <div><dt>Нэр</dt><dd>{personName(person) || 'Нэргүй'}</dd></div>
               <div><dt>Хүйс</dt><dd>{person.gender === 'female' ? 'Эмэгтэй' : person.gender === 'male' ? 'Эрэгтэй' : person.gender === 'other' ? 'Бусад' : 'Тодорхойгүй'}</dd></div>
-              <div><dt>Төрсөн</dt><dd>{person.birth_date ?? 'Мэдээлэл оруулаагүй байна'}</dd></div>
-              <div><dt>Төрсөн газар</dt><dd>{person.birth_place ?? 'Мэдээлэл оруулаагүй байна'}</dd></div>
-              {!person.is_alive && <div><dt>Нас барсан</dt><dd>{person.death_date ?? 'Огноо тодорхойгүй'}</dd></div>}
-              {!person.is_alive && <div><dt>Нас барсан газар</dt><dd>{person.death_place ?? 'Мэдээлэл оруулаагүй байна'}</dd></div>}
+              <div><dt>Төрсөн</dt><dd>{person.birth_date ?? '—'}</dd></div>
+              <div><dt>Төрсөн газар</dt><dd>{person.birth_place ?? '—'}</dd></div>
+              {!person.is_alive && <div><dt>Нас барсан</dt><dd>{person.death_date ?? 'Тодорхойгүй'}</dd></div>}
+              {!person.is_alive && <div><dt>Нас барсан газар</dt><dd>{person.death_place ?? '—'}</dd></div>}
               <div><dt>Нууцлал</dt><dd>{person.visibility === 'private' ? 'Хувийн' : person.visibility === 'public' ? 'Нийтийн' : 'Гэр бүлийн'}</dd></div>
             </dl>
           </section>
@@ -584,18 +583,17 @@ function ProfilePageContent() {
 
           <section className="card profile-card">
             <div className="profile-card-heading">
-              <div><p className="eyebrow">УДАМ УГСАА</p><h2>Удам угсаа</h2></div>
+              <div><h2>Удам угсаа</h2></div>
             </div>
             <dl className="profile-facts">
-              <div><dt>Удам</dt><dd>{person.lineage_name ?? 'Томилогдоогүй'}</dd></div>
-              <div><dt>Салаа</dt><dd>{person.branch_name ?? 'Томилогдоогүй'}</dd></div>
+              <div><dt>Удам</dt><dd>{person.lineage_name ?? '—'}</dd></div>
+              <div><dt>Салаа</dt><dd>{person.branch_name ?? '—'}</dd></div>
             </dl>
-            <p className="profile-note">Удам, салааны хуваарилалтыг админ бүртгэж баталгаажуулна.</p>
           </section>
 
           <section className="card profile-card profile-relationships">
             <div className="profile-card-heading">
-              <div><p className="eyebrow">ГЭР БҮЛИЙН ХОЛБОО</p><h2>Гэр бүлийн холбоо</h2></div>
+              <div><h2>Гэр бүлийн холбоо</h2></div>
             </div>
             <div className="relationship-columns">
               <div>
@@ -605,7 +603,7 @@ function ProfilePageContent() {
                     <ProfilePhoto className="personavatar small" url={item.profile_photo_url} name={relationName(item)} fallback={initials(item)} />
                     <span><strong>{relationName(item)}</strong><small>{relationLife(item)}</small></span>
                   </Link>
-                )) : <p className="profile-empty">Мэдээлэл оруулаагүй байна</p>}
+                )) : <p className="profile-empty">Бүртгэлгүй</p>}
               </div>
               <div>
                 <h3>Хань</h3>
@@ -614,7 +612,7 @@ function ProfilePageContent() {
                     <ProfilePhoto className="personavatar small" url={item.profile_photo_url} name={relationName(item)} fallback={initials(item)} />
                     <span><strong>{relationName(item)}</strong><small>{relationLife(item)}</small></span>
                   </Link>
-                )) : <p className="profile-empty">Мэдээлэл оруулаагүй байна</p>}
+                )) : <p className="profile-empty">Бүртгэлгүй</p>}
               </div>
               <div className="relationship-children">
                 <h3>Хүүхдүүд</h3>
@@ -623,19 +621,19 @@ function ProfilePageContent() {
                     <ProfilePhoto className="personavatar small" url={item.profile_photo_url} name={relationName(item)} fallback={initials(item)} />
                     <span><strong>{relationName(item)}</strong><small>{relationLife(item)}</small></span>
                   </Link>
-                )) : <p className="profile-empty">Мэдээлэл оруулаагүй байна</p>}
+                )) : <p className="profile-empty">Бүртгэлгүй</p>}
               </div>
             </div>
           </section>
 
           <section className="card profile-card">
             <div className="profile-card-heading">
-              <div><p className="eyebrow">ГЭР БҮЛИЙН АРХИВ</p><h2>Энэ хүнтэй холбоотой архив</h2></div>
+              <div><h2>Архив</h2></div>
               <Link href={`/archives?family=${encodeURIComponent(family)}`}>Бүгд →</Link>
             </div>
-            {archiveState === 'loading' && <p className="profile-empty" role="status" aria-live="polite">Архивыг ачаалж байна…</p>}
-            {archiveState === 'restricted' && <p className="profile-private" role="status">Энэ хүнтэй холбоотой архив одоогоор харагдахгүй байна.</p>}
-            {archiveState === 'error' && <div className="profile-inline-error" role="alert"><p>Архивыг ачаалж чадсангүй.</p><button type="button" onClick={() => void retry()}>Дахин оролдох</button></div>}
+            {archiveState === 'loading' && <p className="profile-empty" role="status" aria-live="polite">Ачаалж байна…</p>}
+            {archiveState === 'restricted' && <p className="profile-private" role="status">Харагдах эрхгүй.</p>}
+            {archiveState === 'error' && <div className="profile-inline-error" role="alert"><p>Ачаалж чадсангүй.</p><button type="button" onClick={() => void retry()}>Дахин оролдох</button></div>}
             {archiveState === 'ready' && (
               archives?.items.length
                 ? <div className="history-list">{archives.items.map((archive) => (
@@ -644,18 +642,18 @@ function ProfilePageContent() {
                       <span>{archive.document_date ?? 'Огноогүй'}{archive.place ? ` · ${archive.place}` : ''}</span>
                     </Link>
                   ))}</div>
-                : <p className="profile-empty">Энэ хүнтэй холбоотой архив бүртгэгдээгүй байна.</p>
+                : <p className="profile-empty">Архив алга.</p>
             )}
           </section>
 
           <section className="card profile-card">
             <div className="profile-card-heading">
-              <div><p className="eyebrow">ГЭР БҮЛИЙН ТҮҮХ</p><h2>Энэ хүнтэй холбоотой түүхүүд</h2></div>
+              <div><h2>Түүх</h2></div>
               <Link href={`/stories?family=${encodeURIComponent(family)}`}>Бүгд →</Link>
             </div>
-            {storyState === 'loading' && <p className="profile-empty" role="status" aria-live="polite">Түүхүүдийг ачаалж байна…</p>}
-            {storyState === 'restricted' && <p className="profile-private" role="status">Энэ хүнтэй холбоотой түүхүүд одоогоор харагдахгүй байна.</p>}
-            {storyState === 'error' && <div className="profile-inline-error" role="alert"><p>Түүхүүдийг ачаалж чадсангүй.</p><button type="button" onClick={() => void retry()}>Дахин оролдох</button></div>}
+            {storyState === 'loading' && <p className="profile-empty" role="status" aria-live="polite">Ачаалж байна…</p>}
+            {storyState === 'restricted' && <p className="profile-private" role="status">Харагдах эрхгүй.</p>}
+            {storyState === 'error' && <div className="profile-inline-error" role="alert"><p>Ачаалж чадсангүй.</p><button type="button" onClick={() => void retry()}>Дахин оролдох</button></div>}
             {storyState === 'ready' && (
               stories?.items.length
                 ? <div className="history-list">{stories.items.slice(0, 5).map((story) => (
@@ -664,19 +662,19 @@ function ProfilePageContent() {
                       <span>{story.event_date ?? 'Огноогүй'}{story.place ? ` · ${story.place}` : ''}</span>
                     </Link>
                   ))}</div>
-                : <p className="profile-empty">Энэ хүнтэй холбоотой түүх бүртгэгдээгүй байна.</p>
+                : <p className="profile-empty">Түүх алга.</p>
             )}
           </section>
 
           <section className="card profile-card">
             <div className="profile-card-heading">
-              <div><p className="eyebrow">ГЭР БҮЛИЙН ДУРСАМЖ</p><h2>Энэ хүнтэй холбоотой дурсамж</h2></div>
+              <div><h2>Дурсамж</h2></div>
               <Link href={`/memories?family=${encodeURIComponent(family)}`}>Бүгд →</Link>
             </div>
 
             {memoryState === 'loading' && (
               <p className="profile-empty" role="status" aria-live="polite">
-                Дурсамжийг ачаалж байна…
+                Ачаалж байна…
               </p>
             )}
 
@@ -695,7 +693,7 @@ function ProfilePageContent() {
 
             {memoryState === 'ready' && memories.length === 0 && (
               <p className="profile-empty">
-                Энэ хүнтэй холбоотой дурсамж бүртгэгдээгүй байна.
+                Дурсамж алга.
               </p>
             )}
 
@@ -715,13 +713,13 @@ function ProfilePageContent() {
           </section>
 
           <section className="card profile-card">
-            <div className="profile-card-heading"><div><p className="eyebrow">АМЬДРАЛЫН ТОВЧОО</p><h2>Намтар</h2></div></div>
-            {biographyState === 'loading' && <p className="profile-empty" role="status" aria-live="polite">Намтрыг ачаалж байна…</p>}
-            {biographyState === 'restricted' && <p className="profile-private" role="status">Энэ хүний намтар одоогоор харагдахгүй байна.</p>}
-            {biographyState === 'error' && <div className="profile-inline-error" role="alert"><p>Намтрыг ачаалж чадсангүй.</p><button type="button" onClick={() => void retry()}>Дахин оролдох</button></div>}
+            <div className="profile-card-heading"><div><h2>Намтар</h2></div></div>
+            {biographyState === 'loading' && <p className="profile-empty" role="status" aria-live="polite">Ачаалж байна…</p>}
+            {biographyState === 'restricted' && <p className="profile-private" role="status">Харагдах эрхгүй.</p>}
+            {biographyState === 'error' && <div className="profile-inline-error" role="alert"><p>Ачаалж чадсангүй.</p><button type="button" onClick={() => void retry()}>Дахин оролдох</button></div>}
             {biographyState === 'ready' && (
               <>
-                <p className="profile-text">{biography || 'Намтар оруулаагүй байна.'}</p>
+                <p className="profile-text">{biography || 'Намтар алга.'}</p>
                 <form onSubmit={saveBiography}>
                   <label>Намтар<textarea value={biography} onChange={(event) => setBiography(event.target.value)} maxLength={50000} /></label>
                   <button className="primary" type="submit" disabled={mutationBusy}>{mutationBusy ? "Хадгалж байна…" : "Намтар хадгалах"}</button>
@@ -731,30 +729,30 @@ function ProfilePageContent() {
           </section>
 
           <section className="card profile-card">
-            <div className="profile-card-heading"><div><p className="eyebrow">ГЭРЛЭЛТ</p><h2>Гэрлэлтийн түүх</h2></div></div>
-            {marriageState === 'loading' && <p className="profile-empty" role="status" aria-live="polite">Гэрлэлтийн түүхийг ачаалж байна…</p>}
-            {marriageState === 'restricted' && <p className="profile-private" role="status">Энэ хүний гэрлэлтийн мэдээлэл одоогоор харагдахгүй байна.</p>}
-            {marriageState === 'error' && <div className="profile-inline-error" role="alert"><p>Гэрлэлтийн мэдээллийг ачаалж чадсангүй.</p><button type="button" onClick={() => void retry()}>Дахин оролдох</button></div>}
+            <div className="profile-card-heading"><div><h2>Гэрлэлт</h2></div></div>
+            {marriageState === 'loading' && <p className="profile-empty" role="status" aria-live="polite">Ачаалж байна…</p>}
+            {marriageState === 'restricted' && <p className="profile-private" role="status">Харагдах эрхгүй.</p>}
+            {marriageState === 'error' && <div className="profile-inline-error" role="alert"><p>Ачаалж чадсангүй.</p><button type="button" onClick={() => void retry()}>Дахин оролдох</button></div>}
             {marriageState === 'ready' && (marriages.length === 0
-              ? <p className="profile-empty">Гэрлэлтийн мэдээлэл бүртгээгүй байна.</p>
+              ? <p className="profile-empty">Бүртгэлгүй.</p>
               : marriages.map((marriage) => (
                   <div className="history-item" key={marriage.id}>
                     <strong>{marriage.other_person ? personName(marriage.other_person) : 'Хань'}</strong>
                     <span>{marriage.status === 'married' ? 'Одоо хамт' : marriage.status === 'divorced' ? 'Салсан' : 'Бэлэвсэн'}</span>
-                    <small>{marriage.start_date ?? 'Эхэлсэн огноо тодорхойгүй'} – {marriage.end_date ?? (marriage.status === 'married' ? 'Одоо' : 'Дууссан огноо тодорхойгүй')}</small>
+                    <small>{marriage.start_date ?? 'Тодорхойгүй'} – {marriage.end_date ?? (marriage.status === 'married' ? 'Одоо' : 'Тодорхойгүй')}</small>
                   </div>
                 ))
             )}
           </section>
 
           <section className="card profile-card">
-            <div className="profile-card-heading"><div><p className="eyebrow">АМЬДРАЛЫН ҮЙЛ ЯВДАЛ</p><h2>Амьдралын үйл явдал</h2></div></div>
-            {eventState === 'loading' && <p className="profile-empty" role="status" aria-live="polite">Амьдралын үйл явдлыг ачаалж байна…</p>}
-            {eventState === 'restricted' && <p className="profile-private" role="status">Энэ хүний амьдралын үйл явдал одоогоор харагдахгүй байна.</p>}
-            {eventState === 'error' && <div className="profile-inline-error" role="alert"><p>Амьдралын үйл явдлыг ачаалж чадсангүй.</p><button type="button" onClick={() => void retry()}>Дахин оролдох</button></div>}
+            <div className="profile-card-heading"><div><h2>Үйл явдал</h2></div></div>
+            {eventState === 'loading' && <p className="profile-empty" role="status" aria-live="polite">Ачаалж байна…</p>}
+            {eventState === 'restricted' && <p className="profile-private" role="status">Харагдах эрхгүй.</p>}
+            {eventState === 'error' && <div className="profile-inline-error" role="alert"><p>Ачаалж чадсангүй.</p><button type="button" onClick={() => void retry()}>Дахин оролдох</button></div>}
             {eventState === 'ready' && (
               <>
-                {events.length === 0 ? <p className="profile-empty">Үйл явдал бүртгээгүй байна.</p> : events.map((item) => (
+                {events.length === 0 ? <p className="profile-empty">Бүртгэлгүй.</p> : events.map((item) => (
                   <div className="history-item" key={item.id}>
                     <strong>{item.title}</strong>
                     <span>{item.event_date ?? 'Он тодорхойгүй'}</span>

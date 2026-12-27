@@ -362,6 +362,8 @@ export default function AdminV3Workspace() {
   const [people, setPeople] = useState<Person[]>([]);
   const [tree, setTree] = useState<TreeData | null>(null);
   const [members, setMembers] = useState<MemberRow[]>([]);
+  const [adminGrants, setAdminGrants] = useState<{ user_id: string; display_name: string; role: string; scopes: string[] }[]>([]);
+  const [grantSavingUserId, setGrantSavingUserId] = useState('');
   const [audits, setAudits] = useState<AuditEntry[]>([]);
   const [trashItems, setTrashItems] = useState<TrashItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -407,6 +409,7 @@ export default function AdminV3Workspace() {
   const [adminInsertParentLast, setAdminInsertParentLast] = useState('');
   const [adminInsertParentFirst, setAdminInsertParentFirst] = useState('');
   const [adminInsertParentGender, setAdminInsertParentGender] = useState<'male' | 'female' | 'unknown'>('unknown');
+  const [adminReparentTargetId, setAdminReparentTargetId] = useState('');
   const [systemAudits, setSystemAudits] = useState<(AuditEntry & { actor_name?: string })[]>([]);
 
   // Temporary Archive (client-persisted soft hide until restored or trashed)
@@ -616,11 +619,15 @@ export default function AdminV3Workspace() {
       void Promise.all([
         api<TrashPageData>(`/families/${encodeURIComponent(fid)}/trash?page=1&page_size=25`).catch(() => ({ items: [], total: 0 })),
         api<InvitationRow[]>(`/families/${encodeURIComponent(fid)}/invitations`).catch(() => []),
+        api<{ user_id: string; display_name: string; role: string; scopes: string[] }[]>(
+          `/families/${encodeURIComponent(fid)}/admin-grants`,
+        ).catch(() => []),
         roleToLoad ? refreshGlobalAdminData(roleToLoad) : Promise.resolve(),
-      ]).then(([trshPage, invs]) => {
+      ]).then(([trshPage, invs, grants]) => {
         if (revision !== loadRevision.current) return;
         setTrashItems(Array.isArray(trshPage?.items) ? trshPage.items : []);
         setInvitations(Array.isArray(invs) ? invs : []);
+        setAdminGrants(Array.isArray(grants) ? grants : []);
       });
     } catch {
       if (revision === loadRevision.current) {
@@ -969,15 +976,20 @@ export default function AdminV3Workspace() {
 
   async function handleDeletePerson(p: Person) {
     if (!familyId || saving) return;
-    if (typeof window !== 'undefined' && !window.confirm(`"${personName(p)}" хүнийг хогийн сав руу шилжүүлэх үү? (Дараа нь Түр архив & Хогийн сав хэсгээс сэргээх боломжтой)`)) {
+    if (
+      typeof window !== 'undefined' &&
+      !window.confirm(`"${personName(p)}" хүнийг устгаж хогийн сав руу шилжүүлэх үү? (Холбоосууд нь салж, хогийн саваас сэргээх боломжтой хэвээр үлдэнэ)`)
+    ) {
       return;
     }
     setSaving(true);
     setError('');
     try {
-      await api(`/families/${encodeURIComponent(familyId)}/persons/${encodeURIComponent(p.id)}`, {
+      await api(`/families/${encodeURIComponent(familyId)}/persons/${encodeURIComponent(p.id)}?force=true`, {
         method: 'DELETE',
       });
+      if (linkingPerson?.id === p.id) setLinkingPerson(null);
+      if (editingPerson?.id === p.id) setEditingPerson(null);
       await refreshFamilyData(familyId);
       showToast(`${personName(p)} хогийн сав руу шилжлээ`);
     } catch (cause) {
@@ -987,7 +999,7 @@ export default function AdminV3Workspace() {
     }
   }
 
-  async function handleUpdateMemberRole(targetUserId: string, nextRole: 'owner' | 'editor' | 'viewer') {
+  async function handleUpdateMemberRole(targetUserId: string, nextRole: 'editor' | 'member') {
     if (!familyId || saving) return;
     setSaving(true);
     setError('');
@@ -1000,6 +1012,73 @@ export default function AdminV3Workspace() {
       showToast('Гишүүний эрх шинэчлэгдлээ');
     } catch (cause) {
       setError(cause instanceof ApiError ? (cause.validationMessage || cause.message) : 'Гишүүний эрхийг өөрчилж чадсангүй.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleRevokeInvitation(invitationId: string) {
+    if (!familyId || saving) return;
+    setSaving(true);
+    setError('');
+    try {
+      await api(`/families/${encodeURIComponent(familyId)}/invitations/${encodeURIComponent(invitationId)}`, {
+        method: 'DELETE',
+      });
+      setInvitations((prev) => prev.filter((item) => item.id !== invitationId));
+      showToast('Урилгыг цуцаллаа');
+    } catch (cause) {
+      setError(cause instanceof ApiError ? (cause.validationMessage || cause.message) : 'Урилгыг цуцалж чадсангүй.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function handleToggleGrantScope(userId: string, scope: string) {
+    setAdminGrants((current) =>
+      current.map((member) =>
+        member.user_id !== userId
+          ? member
+          : {
+              ...member,
+              scopes: member.scopes.includes(scope)
+                ? member.scopes.filter((item) => item !== scope)
+                : [...member.scopes, scope],
+            },
+      ),
+    );
+  }
+
+  async function handleSaveMemberGrants(userId: string, scopes: string[]) {
+    if (!familyId || grantSavingUserId) return;
+    setGrantSavingUserId(userId);
+    setError('');
+    try {
+      await api<void>(`/families/${encodeURIComponent(familyId)}/admin-grants/${encodeURIComponent(userId)}`, {
+        method: 'PUT',
+        body: JSON.stringify({ scopes }),
+      });
+      showToast('Нарийвчилсан эрх хадгалагдлаа');
+    } catch (cause) {
+      setError(cause instanceof ApiError ? (cause.validationMessage || cause.message) : 'Эрхийг хадгалж чадсангүй.');
+    } finally {
+      setGrantSavingUserId('');
+    }
+  }
+
+  async function handleChangeGlobalAdminRole(userId: string, nextRole: 'ADMIN' | 'MODERATOR') {
+    if (saving) return;
+    setSaving(true);
+    setError('');
+    try {
+      await api(`/admin/admins/${encodeURIComponent(userId)}`, {
+        method: 'PUT',
+        body: JSON.stringify({ role: nextRole }),
+      });
+      if (adminIdentity) await refreshGlobalAdminData(adminIdentity.role);
+      showToast('Админы түвшинг шинэчиллээ');
+    } catch (cause) {
+      setError(cause instanceof ApiError ? (cause.validationMessage || cause.message) : 'Админы түвшинг өөрчилж чадсангүй.');
     } finally {
       setSaving(false);
     }
@@ -1396,14 +1475,15 @@ export default function AdminV3Workspace() {
   }
 
   async function handleAdminInsertIntermediateParent() {
-    if (!familyId || !linkingPerson || !adminInsertParentFirst.trim() || saving) return;
+    if (!familyId || !linkingPerson || saving) return;
     setSaving(true);
     setError('');
+    const firstName = adminInsertParentFirst.trim() || 'Тодорхойгүй';
     try {
       await api(`/families/${encodeURIComponent(familyId)}/persons/${encodeURIComponent(linkingPerson.id)}/parent`, {
         method: 'PUT',
         body: JSON.stringify({
-          insert_parent_first_name: adminInsertParentFirst.trim(),
+          insert_parent_first_name: firstName,
           insert_parent_last_name: adminInsertParentLast.trim(),
           insert_parent_gender: adminInsertParentGender,
         }),
@@ -1411,9 +1491,28 @@ export default function AdminV3Workspace() {
       setAdminInsertParentFirst('');
       setAdminInsertParentLast('');
       await refreshFamilyData(familyId);
-      showToast(`${personName(linkingPerson)}-ийн дээр дунд үеийн эцэг/эх нэмэгдэж үе +1 шилжлээ!`);
+      showToast(`${personName(linkingPerson)} болон үр удам нь +1 үе доош шилжлээ!`);
     } catch (cause) {
-      setError(cause instanceof ApiError ? cause.validationMessage || cause.message : 'Дунд үе нэмэхэд алдаа гарлаа.');
+      setError(cause instanceof ApiError ? cause.validationMessage || cause.message : 'Үе шилжүүлэхэд алдаа гарлаа.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleAdminReparentPerson() {
+    if (!familyId || !linkingPerson || !adminReparentTargetId || saving) return;
+    setSaving(true);
+    setError('');
+    try {
+      await api(`/families/${encodeURIComponent(familyId)}/persons/${encodeURIComponent(linkingPerson.id)}/parent`, {
+        method: 'PUT',
+        body: JSON.stringify({ parent_id: adminReparentTargetId }),
+      });
+      setAdminReparentTargetId('');
+      await refreshFamilyData(familyId);
+      showToast(`${personName(linkingPerson)}-ийн эцэг/эх болон үе шинэчлэгдлээ!`);
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.validationMessage || cause.message : 'Эцэг/эх шилжүүлэхэд алдаа гарлаа.');
     } finally {
       setSaving(false);
     }
@@ -2331,6 +2430,79 @@ export default function AdminV3Workspace() {
                         <button type="button" className="adv3-btn" onClick={() => { setLinkingPerson(null); setLinkTargetIds([]); }}>Хаах</button>
                       </div>
 
+                      {/* 1-Click Generation Shift (+1 Generation Down) & Re-Parent */}
+                      <div style={{ marginBottom: 14, padding: 12, borderRadius: 12, background: 'var(--bg2)', border: '1px solid var(--goldl)' }}>
+                        <strong style={{ display: 'block', fontSize: 13, color: 'var(--hd)', marginBottom: 8 }}>
+                          ⬇ Үе шилжүүлэх (+1 үе доошлуулах)
+                        </strong>
+                        <div className="adv3-form-grid">
+                          <label>
+                            Дунд үеийн овог
+                            <input
+                              value={adminInsertParentLast}
+                              onChange={(e) => setAdminInsertParentLast(e.target.value)}
+                              placeholder="Заавал биш"
+                              disabled={saving}
+                            />
+                          </label>
+                          <label>
+                            Дунд үеийн нэр
+                            <input
+                              value={adminInsertParentFirst}
+                              onChange={(e) => setAdminInsertParentFirst(e.target.value)}
+                              placeholder="Хоосон бол «Тодорхойгүй» үүснэ"
+                              disabled={saving}
+                            />
+                          </label>
+                          <label>
+                            Хүйс
+                            <select
+                              value={adminInsertParentGender}
+                              onChange={(e) => setAdminInsertParentGender(e.target.value as 'male' | 'female' | 'unknown')}
+                              disabled={saving}
+                            >
+                              <option value="male">Эрэгтэй</option>
+                              <option value="female">Эмэгтэй</option>
+                              <option value="unknown">Тодорхойгүй</option>
+                            </select>
+                          </label>
+                        </div>
+                        <div style={{ marginTop: 10, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                          <button
+                            type="button"
+                            className="adv3-btn is-primary"
+                            disabled={saving}
+                            onClick={() => void handleAdminInsertIntermediateParent()}
+                          >
+                            ⬇ +1 үе доошлуулах (дунд үе нэмэх)
+                          </button>
+                          <select
+                            aria-label="Өөр эцэг/эх рүү шилжүүлэх"
+                            value={adminReparentTargetId}
+                            onChange={(e) => setAdminReparentTargetId(e.target.value)}
+                            disabled={saving}
+                            style={{ minHeight: 36, padding: '4px 10px', borderRadius: 10, border: '1px solid var(--goldl)', background: 'var(--bg)', color: 'var(--hd)', fontSize: 12.5 }}
+                          >
+                            <option value="">Эсвэл өөр эцэг/эх сонгох…</option>
+                            {activePeople
+                              .filter((x) => x.id !== linkingPerson.id)
+                              .map((x) => (
+                                <option key={x.id} value={x.id}>{personName(x)}</option>
+                              ))}
+                          </select>
+                          {adminReparentTargetId && (
+                            <button
+                              type="button"
+                              className="adv3-btn"
+                              disabled={saving}
+                              onClick={() => void handleAdminReparentPerson()}
+                            >
+                              Шилжүүлэх
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
                       {/* Existing Relationships with 1-Click Unlink */}
                       <div style={{ display: 'grid', gap: 8, marginBottom: 14, padding: 12, borderRadius: 12, background: 'var(--bg2)', border: '1px solid var(--goldl)' }}>
                         <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--gt)' }}>Одоо байгаа холбоосууд:</div>
@@ -2453,58 +2625,6 @@ export default function AdminV3Workspace() {
                         </button>
                         <button type="button" className="adv3-btn" onClick={() => { setLinkingPerson(null); setLinkTargetIds([]); }}>Болих</button>
                       </div>
-
-                      {/* 1-Click Intermediate Parent Insertion (+1 Generation Shift) */}
-                      <div style={{ marginTop: 16, paddingTop: 14, borderTop: '1px solid var(--goldl)' }}>
-                        <strong style={{ display: 'block', fontSize: 13, color: 'var(--hd)', marginBottom: 4 }}>
-                          ⬆ Дунд үе нэмж үе шилжүүлэх (+1 үе)
-                        </strong>
-                        <p className="adv3-sub" style={{ margin: '0 0 10px', fontSize: 12 }}>
-                          Хэрэв <strong>{personName(linkingPerson)}</strong> болон түүний одоогийн эцэг/эхийн хооронд 1 үе дутуу байвал энд нэрийг нь бичээд шууд дунд нь оруулснаар доорх бүх үр удам нь +1 үе зөв шилжинэ.
-                        </p>
-                        <div className="adv3-form-grid">
-                          <label>
-                            Овог
-                            <input
-                              value={adminInsertParentLast}
-                              onChange={(e) => setAdminInsertParentLast(e.target.value)}
-                              placeholder="Овог"
-                              disabled={saving}
-                            />
-                          </label>
-                          <label>
-                            Нэр *
-                            <input
-                              value={adminInsertParentFirst}
-                              onChange={(e) => setAdminInsertParentFirst(e.target.value)}
-                              placeholder="Дунд үеийн эцэг/эхийн нэр"
-                              disabled={saving}
-                            />
-                          </label>
-                          <label>
-                            Хүйс
-                            <select
-                              value={adminInsertParentGender}
-                              onChange={(e) => setAdminInsertParentGender(e.target.value as 'male' | 'female' | 'unknown')}
-                              disabled={saving}
-                            >
-                              <option value="male">Эрэгтэй</option>
-                              <option value="female">Эмэгтэй</option>
-                              <option value="unknown">Тодорхойгүй</option>
-                            </select>
-                          </label>
-                        </div>
-                        <div style={{ marginTop: 10 }}>
-                          <button
-                            type="button"
-                            className="adv3-btn"
-                            disabled={saving || !adminInsertParentFirst.trim()}
-                            onClick={() => void handleAdminInsertIntermediateParent()}
-                          >
-                            ⬆ Дунд үе нэмээд +1 үе шилжүүлэх
-                          </button>
-                        </div>
-                      </div>
                     </form>
                 )}
               </div>
@@ -2517,7 +2637,6 @@ export default function AdminV3Workspace() {
               <div className="adv3-head">
                 <div>
                   <h1>Гишүүд ба урилга</h1>
-                  <p className="adv3-sub">Гэр бүлийн гишүүдийн эрх болон имэйл урилга удирдах</p>
                 </div>
               </div>
               <MongolianOrnamentBand />
@@ -2551,54 +2670,63 @@ export default function AdminV3Workspace() {
               </form>
 
               <div className="adv3-card">
-                <h3>Идэвхтэй аккаунт гишүүд ({members.length})</h3>
-                <p className="adv3-sub" style={{ marginTop: -4, marginBottom: 12 }}>
-                  Энд апп-д нэвтэрсэн <strong>аккаунт эзэмшигчид</strong> харагдана (Удмын модны нийт {people.length} хүнээс тусдаа).
-                </p>
+                <h3>Идэвхтэй гишүүд ({members.length})</h3>
                 {members.length === 0 ? (
-                  <p className="adv3-sub">Гишүүдийн мэдээлэл одоогоор хоосон байна.</p>
+                  <p className="adv3-sub">Гишүүн алга.</p>
                 ) : (
-                  members.map((m) => (
-                    <div className="adv3-list-item" key={m.user_id}>
-                      <div>
-                        <strong>{m.display_name || m.email || 'Гишүүн'}</strong>
-                        <div className="adv3-sub" style={{ margin: 0 }}>{m.email || 'Бүртгэлтэй аккаунт'}</div>
+                  members.map((m) => {
+                    const locked = m.role === 'owner' || m.user_id === adminIdentity.id;
+                    return (
+                      <div className="adv3-list-item" key={m.user_id}>
+                        <div>
+                          <strong>{m.display_name || m.email || 'Гишүүн'}</strong>
+                          <div className="adv3-sub" style={{ margin: 0 }}>{m.email || 'Бүртгэлтэй аккаунт'}</div>
+                        </div>
+                        {currentFamily?.role === 'owner' && !locked ? (
+                          <select
+                            aria-label={`${m.display_name || 'Гишүүн'}-ийн эрх`}
+                            value={m.role === 'editor' ? 'editor' : 'member'}
+                            disabled={saving}
+                            onChange={(e) => void handleUpdateMemberRole(m.user_id, e.target.value as 'editor' | 'member')}
+                            style={{ minHeight: 34, padding: '4px 10px', borderRadius: 10, border: '1px solid var(--goldl)', background: 'var(--bg)', color: 'var(--hd)', fontWeight: 700, fontSize: 12.5 }}
+                          >
+                            <option value="editor">Засагч</option>
+                            <option value="member">Гишүүн</option>
+                          </select>
+                        ) : (
+                          <span className="adv3-tag is-ok">{m.role === 'owner' ? 'Эзэмшигч' : m.role === 'editor' ? 'Засагч' : 'Гишүүн'}</span>
+                        )}
                       </div>
-                      {currentFamily?.role === 'owner' ? (
-                        <select
-                          aria-label={`${m.display_name || 'Гишүүн'}-ийн эрх`}
-                          value={m.role}
-                          disabled={saving}
-                          onChange={(e) => void handleUpdateMemberRole(m.user_id, e.target.value as 'owner' | 'editor' | 'viewer')}
-                          style={{ minHeight: 34, padding: '4px 10px', borderRadius: 10, border: '1px solid var(--goldl)', background: 'var(--bg)', color: 'var(--hd)', fontWeight: 700, fontSize: 12.5 }}
-                        >
-                          <option value="owner">Эзэмшигч (Owner)</option>
-                          <option value="editor">Засагч (Editor)</option>
-                          <option value="viewer">Уншигч (Viewer)</option>
-                        </select>
-                      ) : (
-                        <span className="adv3-tag is-ok">{m.role === 'owner' ? 'Эзэмшигч' : m.role === 'editor' ? 'Засагч' : 'Уншигч'}</span>
-                      )}
-                    </div>
-                  ))
+                    );
+                  })
                 )}
                 {invitations.length > 0 && (
                   <>
-                    <h3 style={{ marginTop: 18 }}>Хүлээгдэж буй урилгууд ({invitations.length})</h3>
+                    <h3 style={{ marginTop: 18 }}>Хүлээгдэж буй урилга ({invitations.length})</h3>
                     {invitations.map((inv) => (
-                      <div className="adv3-list-item" key={inv.id}>
+                      <div className="adv3-list-item" key={inv.id} style={{ flexWrap: 'wrap', gap: 8 }}>
                         <div>
                           <strong>{inv.email}</strong>
                           <div className="adv3-sub" style={{ margin: 0 }}>Хүчинтэй: {new Date(inv.expires_at).toLocaleDateString('mn-MN')}</div>
                         </div>
-                        <span className="adv3-tag is-warn">{inv.role}</span>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          <span className="adv3-tag is-warn">{inv.role === 'editor' ? 'Засагч' : 'Гишүүн'}</span>
+                          <button
+                            type="button"
+                            className="adv3-btn is-danger"
+                            disabled={saving}
+                            onClick={() => void handleRevokeInvitation(inv.id)}
+                          >
+                            Цуцлах
+                          </button>
+                        </div>
                       </div>
                     ))}
                   </>
                 )}
                 <div style={{ marginTop: 14 }}>
                   <Link href={`/admin/members?family=${encodeURIComponent(familyId)}`} className="adv3-btn">
-                    Дэлгэрэнгүй гишүүд &amp; модонд орох хүсэлтүүд →
+                    Бүх хүсэлт →
                   </Link>
                 </div>
               </div>
@@ -2611,7 +2739,6 @@ export default function AdminV3Workspace() {
               <div className="adv3-head">
                 <div>
                   <h1>Данс ба мэдэгдэл</h1>
-                  <p className="adv3-sub">Дээд хандивын дансны булан, нийтийн мэдэгдэл болон өвийн сангийн хяналт</p>
                 </div>
               </div>
               <MongolianOrnamentBand />
@@ -2620,10 +2747,7 @@ export default function AdminV3Workspace() {
                 <form className="adv3-card" style={{ marginBottom: 18 }} onSubmit={handleSaveDonationInfo}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 10 }}>
                     <div>
-                      <h3 style={{ margin: 0 }}>💳 Хандивын дансны булан (Дээд ногоон зурвас)</h3>
-                      <p className="adv3-sub" style={{ margin: '4px 0 0' }}>
-                        Бүх нэвтэрсэн гишүүдэд харагдах ургийн сангийн дансны мэдээллийг эндээс засах эсвэл түр нууж болно.
-                      </p>
+                      <h3 style={{ margin: 0 }}>💳 Хандивын данс</h3>
                     </div>
                     <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 13.5, fontWeight: 700, cursor: 'pointer', padding: '6px 12px', borderRadius: 10, border: '1px solid var(--goldl)', background: 'var(--bg)' }}>
                       <input
@@ -2756,17 +2880,13 @@ export default function AdminV3Workspace() {
               <div className="adv3-head">
                 <div>
                   <h1>Эрх ба тохиргоо</h1>
-                  <p className="adv3-sub">Эзэмшигч болон Засагчдын эрх, үндсэн гэр бүлийн тохиргоо</p>
                 </div>
               </div>
               <MongolianOrnamentBand />
 
               {adminIdentity.role === 'SUPER_ADMIN' && (
                 <div className="adv3-card" style={{ marginBottom: 16 }}>
-                  <h3>🛡️ Системийн Ерөнхий Админ эрх олгох / хасах</h3>
-                  <p className="adv3-sub" style={{ marginTop: -4, marginBottom: 12 }}>
-                    Зөвхөн <strong>Ерөнхий Админ (SUPER_ADMIN)</strong> бусад баталгаажсан аккаунтуудад админ эрх олгож эсвэл цуцалж чадна.
-                  </p>
+                  <h3>🛡️ Админ эрх</h3>
                   {globalAdmins.map((adm) => (
                     <div className="adv3-list-item" key={adm.id}>
                       <div>
@@ -2774,16 +2894,29 @@ export default function AdminV3Workspace() {
                         <div className="adv3-sub" style={{ margin: 0 }}>{adm.email || ''}</div>
                       </div>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <span className="adv3-tag is-ok">{adm.role}</span>
-                        {adm.role !== 'SUPER_ADMIN' && (
-                          <button
-                            type="button"
-                            className="adv3-btn is-danger"
-                            disabled={saving}
-                            onClick={() => void handleRevokeGlobalAdmin(adm.id)}
-                          >
-                            <Trash2 size={13} /> Эрх хасах
-                          </button>
+                        {adm.role === 'SUPER_ADMIN' ? (
+                          <span className="adv3-tag is-ok">Ерөнхий админ</span>
+                        ) : (
+                          <>
+                            <select
+                              aria-label={`${adm.display_name || adm.email || 'Админ'}-ийн түвшин`}
+                              value={adm.role === 'MODERATOR' ? 'MODERATOR' : 'ADMIN'}
+                              disabled={saving}
+                              onChange={(e) => void handleChangeGlobalAdminRole(adm.id, e.target.value as 'ADMIN' | 'MODERATOR')}
+                              style={{ minHeight: 34, padding: '4px 10px', borderRadius: 10, border: '1px solid var(--goldl)', background: 'var(--bg)', color: 'var(--hd)', fontWeight: 700, fontSize: 12.5 }}
+                            >
+                              <option value="ADMIN">Админ</option>
+                              <option value="MODERATOR">Хянагч</option>
+                            </select>
+                            <button
+                              type="button"
+                              className="adv3-btn is-danger"
+                              disabled={saving}
+                              onClick={() => void handleRevokeGlobalAdmin(adm.id)}
+                            >
+                              <Trash2 size={13} /> Хасах
+                            </button>
+                          </>
                         )}
                       </div>
                     </div>
@@ -2823,10 +2956,7 @@ export default function AdminV3Workspace() {
               {adminIdentity.role === 'SUPER_ADMIN' && (
                 <div className="adv3-two-col" style={{ marginBottom: 16 }}>
                   <div className="adv3-card">
-                    <h3>👤 Бүх бүртгэлтэй аккаунтууд ({globalUsers.length})</h3>
-                    <p className="adv3-sub" style={{ marginTop: -4, marginBottom: 10 }}>
-                      Туршилтын эсвэл гадны аккаунтыг <strong>Хаах (Ban)</strong>, <strong>Нууц үг сэргээх линк илгээх</strong>, эсвэл <strong>бүрмөсөн устгах</strong> боломжтой.
-                    </p>
+                    <h3>👤 Аккаунтууд ({globalUsers.length})</h3>
                     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
                       <input
                         type="search"
@@ -2908,9 +3038,6 @@ export default function AdminV3Workspace() {
 
                   <div className="adv3-card">
                     <h3>🌳 Гэр бүлийн орчинууд ({globalFamilies.filter((f) => !f.archived_at).length})</h3>
-                    <p className="adv3-sub" style={{ marginTop: -4, marginBottom: 10 }}>
-                      Туршилтаар үүсгэсэн илүү гэр бүлийн орчнуудыг (жишээ нь <code>BATAA turshilt 1</code>) эндээс 1 товшилтоор устгана.
-                    </p>
                     <div style={{ maxHeight: 320, overflowY: 'auto' }}>
                       {globalFamilies.filter((f) => !f.archived_at).map((f) => (
                         <div className="adv3-list-item" key={f.id} style={{ flexWrap: 'wrap', gap: 8 }}>
@@ -2936,59 +3063,69 @@ export default function AdminV3Workspace() {
               )}
 
               <div className="adv3-two-col">
-                <div className="adv3-card">
-                  <h3>Гишүүдийн эрх удирдах ({members.length})</h3>
-                  {members.map((m) => (
-                    <div className="adv3-list-item" key={m.user_id}>
-                      <div>
-                        <strong>{m.display_name || m.email || 'Гишүүн'}</strong>
-                        <div className="adv3-sub" style={{ margin: 0 }}>{m.email || 'Бүртгэлтэй аккаунт'}</div>
-                      </div>
-                      {currentFamily?.role === 'owner' ? (
-                        <select
-                          aria-label={`${m.display_name || 'Гишүүн'}-ийн эрх солих`}
-                          value={m.role}
-                          disabled={saving}
-                          onChange={(e) => void handleUpdateMemberRole(m.user_id, e.target.value as 'owner' | 'editor' | 'viewer')}
-                          style={{ minHeight: 34, padding: '4px 10px', borderRadius: 10, border: '1px solid var(--goldl)', background: 'var(--bg)', color: 'var(--hd)', fontWeight: 700, fontSize: 12.5 }}
-                        >
-                          <option value="owner">Эзэмшигч (Owner)</option>
-                          <option value="editor">Засагч (Editor)</option>
-                          <option value="viewer">Уншигч (Viewer)</option>
-                        </select>
-                      ) : (
-                        <span className="adv3-tag is-ok">{m.role === 'owner' ? 'Эзэмшигч' : m.role === 'editor' ? 'Засагч' : 'Уншигч'}</span>
-                      )}
-                    </div>
-                  ))}
-                  <div style={{ marginTop: 14, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                    <button type="button" className="adv3-btn is-primary" onClick={() => setTab('members')}>
-                      + Шинэ гишүүн урих
-                    </button>
+                {currentFamily?.role === 'owner' && (
+                  <div className="adv3-card">
+                    <h3>Нарийвчилсан эрх</h3>
+                    {adminGrants.length === 0 ? (
+                      <p className="adv3-sub">Бусад гишүүн алга.</p>
+                    ) : (
+                      adminGrants.map((grantMember) => (
+                        <div key={grantMember.user_id} style={{ padding: '10px 0', borderBottom: '1px solid var(--goldl)' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                            <strong>{grantMember.display_name}</strong>
+                            <span className="adv3-tag">{grantMember.role === 'editor' ? 'Засагч' : 'Гишүүн'}</span>
+                          </div>
+                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 6, marginBottom: 8 }}>
+                            {([
+                              ['manage_people', 'Хүмүүс удирдах'],
+                              ['manage_content', 'Агуулга удирдах'],
+                              ['manage_members', 'Гишүүд ба урилга'],
+                              ['manage_settings', 'Тохиргоо'],
+                              ['manage_trash', 'Хогийн сав'],
+                              ['view_audit', 'Үйлдлийн бүртгэл'],
+                            ] as const).map(([scope, label]) => (
+                              <label key={scope} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, cursor: 'pointer' }}>
+                                <input
+                                  type="checkbox"
+                                  checked={grantMember.scopes.includes(scope)}
+                                  onChange={() => handleToggleGrantScope(grantMember.user_id, scope)}
+                                />
+                                <span>{label}</span>
+                              </label>
+                            ))}
+                          </div>
+                          <button
+                            type="button"
+                            className="adv3-btn is-primary"
+                            disabled={grantSavingUserId === grantMember.user_id}
+                            onClick={() => void handleSaveMemberGrants(grantMember.user_id, grantMember.scopes)}
+                          >
+                            {grantSavingUserId === grantMember.user_id ? 'Хадгалж байна…' : 'Эрх хадгалах'}
+                          </button>
+                        </div>
+                      ))
+                    )}
                   </div>
-                </div>
+                )}
                 <div className="adv3-card">
-                  <h3>Эрхийн түвшний тайлбар</h3>
-                  <div className="adv3-list-item"><strong>Эзэмшигч (Owner)</strong><span className="adv3-tag is-ok">Бүрэн эрх</span></div>
-                  <div className="adv3-list-item"><strong>Засагч (Editor)</strong><span className="adv3-tag is-ok">Хүн нэмэх · Засах · Холбох</span></div>
-                  <div className="adv3-list-item"><strong>Уншигч (Viewer)</strong><span className="adv3-tag">Зөвхөн харах (засах эрхгүй)</span></div>
+                  <h3>Эрхийн түвшин</h3>
+                  <div className="adv3-list-item"><strong>Эзэмшигч</strong><span className="adv3-tag is-ok">Бүрэн эрх</span></div>
+                  <div className="adv3-list-item"><strong>Засагч</strong><span className="adv3-tag is-ok">Нэмэх · Засах</span></div>
+                  <div className="adv3-list-item"><strong>Гишүүн</strong><span className="adv3-tag">Харах</span></div>
                   <p className="adv3-sub" style={{ marginTop: 12 }}>
-                    Гэр бүлийн нэр: <strong>{currentFamily?.name}</strong> · Нийт хүн: <strong>{people.length}</strong>
+                    <strong>{currentFamily?.name}</strong> · Нийт хүн: <strong>{people.length}</strong>
                   </p>
                   {currentFamily?.role === 'owner' && activePeople.length > 0 && (
                     <div style={{ marginTop: 14, paddingTop: 14, borderTop: '1px solid var(--goldl)' }}>
                       <label style={{ display: 'block', fontSize: 13, fontWeight: 700, color: 'var(--hd)', marginBottom: 6 }}>
-                        👑 Удмын модны үеийн дараалал
+                        👑 Үндсэн эх хүн
                       </label>
                       {tree?.lineage_root_person_id ? (
                         <p className="adv3-sub" style={{ margin: 0, fontSize: 12.5 }}>
-                          Мод нь бүртгэлтэй хамгийн дээд өвөг дээдсээс (эцэг, эхийн хосоос) автоматаар 1-р үе болгон эхэлж, үр хүүхдүүд нь 2, 3, 4… 9-р үе рүү зөв дарааллаар салаална. Дээшээ өвөг дээдэс нэмэхэд мод автоматаар дээшилж шинэчлэгдэнэ.
+                          Хамгийн дээд өвөг дээдсээс автоматаар тооцоологдоно.
                         </p>
                       ) : (
                         <>
-                          <p className="adv3-sub" style={{ margin: '0 0 8px', fontSize: 12.5 }}>
-                            Хамгийн дээд өвөг дээдсээ анх удаа баталгаажуулж сонгоно уу.
-                          </p>
                           <select
                             aria-label="1-р үеийн үндсэн эх хүн сонгох"
                             value=""

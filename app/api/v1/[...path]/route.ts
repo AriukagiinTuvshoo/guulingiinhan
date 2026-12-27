@@ -3,6 +3,7 @@ export const dynamic = 'force-dynamic';
 const FORWARDED_REQUEST_HEADERS = [
   'cookie',
   'x-csrf-token',
+  'x-file-name',
   'content-type',
   'accept',
   'accept-language',

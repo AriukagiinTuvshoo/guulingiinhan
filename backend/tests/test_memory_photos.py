@@ -766,3 +766,52 @@ def test_sql_adult_cutoff_matches_guardian_age_policy(today):
     for offset in (-2, -1, 0, 1, 2):
         birth = cutoff + timedelta(days=offset)
         assert (birth > cutoff) == is_minor(birth, current)
+
+
+def test_extended_image_formats_are_sanitized_and_stored(client):
+    storage = MemoryStorage()
+    from app.main import app
+
+    app.dependency_overrides[get_storage] = lambda: storage
+    register_verified(client, "extended-formats@example.com")
+    family_id = client.post("/api/v1/families", json={"name": "Өргөтгөсөн зураг"}).json()["id"]
+    memory_id = client.post(
+        f"/api/v1/families/{family_id}/memories",
+        json={"title": "Formats", "visibility": "family", "person_ids": []},
+    ).json()["id"]
+    endpoint = f"/api/v1/families/{family_id}/memories/{memory_id}/photos"
+
+    def encode(fmt: str) -> bytes:
+        buf = io.BytesIO()
+        Image.new("RGB", (24, 24), "#477a61").save(buf, format=fmt)
+        return buf.getvalue()
+
+    cases = [
+        ("JPEG", "image/jpeg", "photo.jfif"),
+        ("JPEG", "image/jpg", "legacy.jpg"),
+        ("BMP", "image/bmp", "scan.bmp"),
+        ("GIF", "image/gif", "still.gif"),
+        ("TIFF", "image/tiff", "archive.tiff"),
+    ]
+    for pil_fmt, content_type, filename in cases:
+        res = client.post(
+            endpoint,
+            content=encode(pil_fmt),
+            headers={"Content-Type": content_type, "X-File-Name": filename},
+        )
+        assert res.status_code == 201, f"{filename}: {res.status_code} {res.text}"
+        photo = res.json()
+        assert client.get("/api/v1" + photo["content_url"]).status_code == 200
+        assert client.get("/api/v1" + photo["thumbnail_url"]).status_code == 200
+
+    # Animated GIF must still be rejected.
+    anim = io.BytesIO()
+    Image.new("RGB", (8, 8), "red").save(
+        anim, format="GIF", save_all=True,
+        append_images=[Image.new("RGB", (8, 8), "blue")], duration=100, loop=0,
+    )
+    assert client.post(
+        endpoint,
+        content=anim.getvalue(),
+        headers={"Content-Type": "image/gif", "X-File-Name": "anim.gif"},
+    ).status_code == 415

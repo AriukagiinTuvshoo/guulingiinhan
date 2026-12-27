@@ -10,6 +10,7 @@ import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { API_BASE, ApiError, api, MemoryListItem, MemoryPhoto, MemoryPhotoPage } from '../../../lib/api';
+import { prepareImageUpload } from '../../../lib/image-upload';
 import { useAppShellContext } from '../../../components/app-shell';
 import MemoryPhotoInput from '../../../components/memory-photo-input';
 import { memoryDraftError } from '../../../lib/memory-draft';
@@ -174,10 +175,11 @@ function MemoryDetailPageContent() {
       for (let index = 0; index < files.length; index += 1) {
         const file = files[index];
         setPhotoUploadStatus(`Зураг хадгалж байна… ${index + 1}/${files.length}`);
+        const prepared = await prepareImageUpload(file);
         await api<MemoryPhoto>(`/families/${familyId}/memories/${memory.id}/photos`, {
           method: 'POST',
-          body: file,
-          headers: { 'Content-Type': file.type, 'X-File-Name': encodeURIComponent(file.name) },
+          body: prepared,
+          headers: { 'Content-Type': prepared.type, 'X-File-Name': encodeURIComponent(prepared.name) },
         });
         completed += 1;
         setPhotoUploadFiles((current) => current.filter((item) => item !== file));

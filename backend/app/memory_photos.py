@@ -57,10 +57,19 @@ from app.storage import ObjectStorage, get_storage
 router = APIRouter(prefix="/families", tags=["memories and photos"])
 logger = logging.getLogger("guulingiinhan.storage")
 
-SUPPORTED_FORMATS = {
-    "JPEG": ("image/jpeg", {".jpg", ".jpeg"}),
+SUPPORTED_FORMATS: dict[str, tuple[str, set[str]]] = {
+    "JPEG": ("image/jpeg", {".jpg", ".jpeg", ".jpe", ".jfif"}),
     "PNG": ("image/png", {".png"}),
     "WEBP": ("image/webp", {".webp"}),
+    "BMP": ("image/bmp", {".bmp", ".dib"}),
+    "GIF": ("image/gif", {".gif"}),
+    "TIFF": ("image/tiff", {".tif", ".tiff"}),
+    "AVIF": ("image/avif", {".avif"}),
+}
+MIME_ALIASES: dict[str, str] = {
+    "image/jpg": "image/jpeg",
+    "image/pjpeg": "image/jpeg",
+    "image/x-ms-bmp": "image/bmp",
 }
 THUMBNAIL_MAX_SIZE = (1200, 1200)
 MAX_IMAGE_PIXELS = 40_000_000
@@ -242,9 +251,13 @@ def _image_payload(
                 image: Image.Image = opened_image
                 fmt = (image.format or "").upper()
                 if fmt not in SUPPORTED_FORMATS:
-                    raise HTTPException(status_code=415, detail="JPEG, PNG эсвэл WebP зураг оруулна уу.")
+                    raise HTTPException(
+                        status_code=415,
+                        detail="JPG, PNG, WebP, GIF, BMP эсвэл TIFF зураг оруулна уу.",
+                    )
                 mime_type, extensions = SUPPORTED_FORMATS[fmt]
-                declared_type = content_type.split(";", 1)[0].strip().lower()
+                declared_raw = content_type.split(";", 1)[0].strip().lower()
+                declared_type = MIME_ALIASES.get(declared_raw, declared_raw)
                 if declared_type != mime_type:
                     raise HTTPException(status_code=415, detail="Зургийн MIME төрөл агуулгатай тохирохгүй байна.")
                 if suffix not in extensions:
@@ -252,7 +265,7 @@ def _image_payload(
                 if image.width < 1 or image.height < 1 or image.width * image.height > MAX_IMAGE_PIXELS:
                     raise HTTPException(status_code=413, detail="Зургийн пикселийн хэмжээ хэт том байна.")
 
-                if getattr(image, "is_animated", False):
+                if getattr(image, "is_animated", False) or getattr(image, "n_frames", 1) > 1:
                     raise HTTPException(
                         status_code=415,
                         detail="Animated images are not supported; upload a still image.",
@@ -260,23 +273,31 @@ def _image_payload(
                 oriented_image = ImageOps.exif_transpose(image)
                 # PNG transparency can live in a tRNS chunk rather than an alpha
                 # channel. Materialize it before clearing all source metadata.
-                if fmt == "PNG" and "transparency" in oriented_image.info:
+                if (fmt == "PNG" and "transparency" in oriented_image.info) or fmt == "GIF":
                     oriented_image = oriented_image.convert("RGBA")
                 oriented_image.info.clear()
                 width, height = oriented_image.size
 
                 original = io.BytesIO()
+                output_mime = mime_type
                 if fmt == "JPEG":
                     oriented_image.save(
                         original, format="JPEG", quality=95, optimize=True,
                         exif=b"", icc_profile=b"",
                     )
-                elif fmt == "PNG":
+                elif fmt == "PNG" or fmt == "GIF":
+                    output_mime = "image/png"
                     oriented_image.save(original, format="PNG", optimize=True)
-                else:
+                elif fmt == "WEBP":
                     oriented_image.save(
                         original, format="WEBP", quality=95, method=6,
                         exif=b"", xmp=b"", icc_profile=b"",
+                    )
+                else:
+                    output_mime = "image/jpeg"
+                    oriented_image.convert("RGB").save(
+                        original, format="JPEG", quality=95, optimize=True,
+                        exif=b"", icc_profile=b"",
                     )
 
                 thumbnail_image = oriented_image.copy()
@@ -287,7 +308,7 @@ def _image_payload(
                 thumbnail_image.save(
                     thumbnail, format="JPEG", quality=82, optimize=True, exif=b""
                 )
-                return mime_type, width, height, original.getvalue(), thumbnail.getvalue()
+                return output_mime, width, height, original.getvalue(), thumbnail.getvalue()
     except HTTPException:
         raise
     except (UnidentifiedImageError, OSError, SyntaxError, Image.DecompressionBombError,

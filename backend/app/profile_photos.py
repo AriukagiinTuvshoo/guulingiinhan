@@ -77,8 +77,19 @@ async def _read_sanitized_profile_upload(
     if not data:
         raise HTTPException(status_code=422, detail="Зургийн файл хоосон байна.")
 
-    filename = request.headers.get("x-file-name", "profile-photo")
-    _, _, _, _, sanitized_jpeg = _image_payload(filename, request.headers.get("content-type", ""), bytes(data))
+    content_type = request.headers.get("content-type", "")
+    declared_type = content_type.split(";", 1)[0].strip().lower()
+    fallback_ext = {
+        "image/png": ".png",
+        "image/webp": ".webp",
+        "image/bmp": ".bmp",
+        "image/x-ms-bmp": ".bmp",
+        "image/gif": ".gif",
+        "image/tiff": ".tiff",
+        "image/avif": ".avif",
+    }.get(declared_type, ".jpg")
+    filename = request.headers.get("x-file-name") or f"profile-photo{fallback_ext}"
+    _, _, _, _, sanitized_jpeg = _image_payload(filename, content_type, bytes(data))
     return sanitized_jpeg
 
 

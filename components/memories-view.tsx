@@ -12,6 +12,7 @@ import { API_BASE, ApiError, api, MemoryListItem, PersonSearchPage } from '../li
 import { memoryDraftError } from '../lib/memory-draft';
 import { useAppShellContext } from './app-shell';
 import MemoryPhotoInput from './memory-photo-input';
+import { prepareImageUpload } from '../lib/image-upload';
 import SmartDateInput, { normalizeFlexibleDate } from './smart-date-input';
 import HeritageLinkPicker from './heritage-link-picker';
 import { MongolianOrnamentBand } from './mongolian-ornament-band';
@@ -290,12 +291,13 @@ function MemoriesPageContent({ createMode = false }: { createMode?: boolean }) {
       for (let index = 0; index < files.length; index += 1) {
         const file = files[index];
         setUploadStatus(`Зураг хадгалж байна… ${index + 1}/${files.length}`);
+        const prepared = await prepareImageUpload(file);
         const saved = await api<MemoryPhoto>(`/families/${familyId}/memories/${created.id}/photos`, {
           method: 'POST',
-          body: file,
+          body: prepared,
           headers: {
-            'Content-Type': file.type,
-            'X-File-Name': encodeURIComponent(file.name),
+            'Content-Type': prepared.type,
+            'X-File-Name': encodeURIComponent(prepared.name),
           },
         });
         if (selectedPeople.length) {

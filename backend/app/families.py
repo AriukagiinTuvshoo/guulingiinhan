@@ -20,6 +20,7 @@ from app.db import get_db
 from app.email import EmailDeliveryError, EmailProvider, get_email_provider
 from app.identity import normalize_email
 from app.models import (
+    AdminGrant,
     Archive,
     ArchivePerson,
     AuditLog,
@@ -45,6 +46,7 @@ from app.models import (
     PersonLineageAssignment,
     PersonLinkRequest,
     Photo,
+    PhotoPersonTag,
     RootConnection,
     SharedAncestry,
     SharedAncestryPerson,
@@ -2038,11 +2040,12 @@ def revoke_guardian_grant(
 def remove_person_from_family(
     family_id: UUID,
     person_id: UUID,
+    force: bool = Query(default=False),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     """Detach from this family, recording a reversible family-scoped tombstone."""
-    _require_work_scope(db, family_id, user, "manage_people")
+    member = _require_work_scope(db, family_id, user, "manage_people")
     db.execute(select(Family.id).where(Family.id == family_id).with_for_update())
     family = db.get(Family, family_id)
     if family is None:
@@ -2059,28 +2062,87 @@ def remove_person_from_family(
     )
     if association is None:
         raise HTTPException(404, "Гэр бүлийн холбоос олдсонгүй.")
-    if association.added_by != user.id and user.id != family.created_by:
+    is_global_admin = db.get(AdminGrant, user.id) is not None
+    if not (
+        association.added_by == user.id
+        or user.id == family.created_by
+        or (force and (member.role == "owner" or is_global_admin))
+    ):
         raise HTTPException(status_code=403, detail="Өөр хүний нэмсэн холбоосыг салгах эрхгүй.")
-    referenced = any((
-        db.scalar(select(ParentChildRelationship.id).where(or_(
-            ParentChildRelationship.parent_id == person_id,
-            ParentChildRelationship.child_id == person_id,
-        )).limit(1)),
-        db.scalar(select(Marriage.id).where(or_(
-            Marriage.person_1_id == person_id, Marriage.person_2_id == person_id,
-        ), Marriage.deleted_at.is_(None)).limit(1)),
-        db.scalar(select(UserPersonLink.id).where(UserPersonLink.person_id == person_id).limit(1)),
-        db.scalar(select(StoryPerson.id).where(StoryPerson.family_id == family_id,
-                                               StoryPerson.person_id == person_id).limit(1)),
-        db.scalar(select(ArchivePerson.id).where(ArchivePerson.family_id == family_id,
-                                                 ArchivePerson.person_id == person_id).limit(1)),
-        db.scalar(select(PersonGuardianship.id).where(
-            PersonGuardianship.family_id == family_id,
-            PersonGuardianship.person_id == person_id,
-        ).limit(1)),
-    ))
-    if referenced:
-        raise HTTPException(status_code=409, detail="Энэ хүн түүхэн холбоос эсвэл дурсамжтай тул салгах боломжгүй.")
+    if force:
+        if member.role != "owner" and not is_global_admin:
+            raise HTTPException(status_code=403, detail="Холбоостой хүнийг зөвхөн эзэмшигч эсвэл админ устгана.")
+        now = datetime.now(UTC)
+        family_pids = set(
+            db.scalars(select(FamilyPerson.person_id).where(FamilyPerson.family_id == family_id)).all()
+        )
+        db.execute(
+            delete(ParentChildRelationship).where(
+                or_(
+                    and_(
+                        ParentChildRelationship.parent_id == person_id,
+                        ParentChildRelationship.child_id.in_(family_pids),
+                    ),
+                    and_(
+                        ParentChildRelationship.child_id == person_id,
+                        ParentChildRelationship.parent_id.in_(family_pids),
+                    ),
+                )
+            )
+        )
+        active_marriages = db.scalars(
+            select(Marriage).where(
+                Marriage.deleted_at.is_(None),
+                or_(Marriage.person_1_id == person_id, Marriage.person_2_id == person_id),
+            )
+        ).all()
+        for m in active_marriages:
+            m.deleted_at = now
+        db.execute(delete(UserPersonLink).where(UserPersonLink.person_id == person_id))
+        db.execute(
+            delete(StoryPerson).where(
+                StoryPerson.family_id == family_id, StoryPerson.person_id == person_id
+            )
+        )
+        db.execute(
+            delete(ArchivePerson).where(
+                ArchivePerson.family_id == family_id, ArchivePerson.person_id == person_id
+            )
+        )
+        db.execute(
+            delete(MemoryPersonTag).where(MemoryPersonTag.person_id == person_id)
+        )
+        db.execute(
+            delete(PhotoPersonTag).where(PhotoPersonTag.person_id == person_id)
+        )
+        db.execute(
+            delete(PersonGuardianship).where(
+                PersonGuardianship.family_id == family_id,
+                PersonGuardianship.person_id == person_id,
+            )
+        )
+        db.flush()
+    else:
+        referenced = any((
+            db.scalar(select(ParentChildRelationship.id).where(or_(
+                ParentChildRelationship.parent_id == person_id,
+                ParentChildRelationship.child_id == person_id,
+            )).limit(1)),
+            db.scalar(select(Marriage.id).where(or_(
+                Marriage.person_1_id == person_id, Marriage.person_2_id == person_id,
+            ), Marriage.deleted_at.is_(None)).limit(1)),
+            db.scalar(select(UserPersonLink.id).where(UserPersonLink.person_id == person_id).limit(1)),
+            db.scalar(select(StoryPerson.id).where(StoryPerson.family_id == family_id,
+                                                   StoryPerson.person_id == person_id).limit(1)),
+            db.scalar(select(ArchivePerson.id).where(ArchivePerson.family_id == family_id,
+                                                     ArchivePerson.person_id == person_id).limit(1)),
+            db.scalar(select(PersonGuardianship.id).where(
+                PersonGuardianship.family_id == family_id,
+                PersonGuardianship.person_id == person_id,
+            ).limit(1)),
+        ))
+        if referenced:
+            raise HTTPException(status_code=409, detail="Энэ хүн түүхэн холбоос эсвэл дурсамжтай тул салгах боломжгүй.")
     assignments = db.scalars(
         select(PersonLineageAssignment)
         .join(Lineage, Lineage.id == PersonLineageAssignment.lineage_id)

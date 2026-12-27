@@ -64,9 +64,8 @@ const NAV_ITEMS: NavItem[] = [
 ];
 
 const NAV_GROUPS: { label: string; keys: NavItem['key'][] }[] = [
-  { label: 'УДАМ', keys: ['dashboard', 'tree', 'people', 'relationships', 'search'] },
-  { label: 'ӨВИЙН САН', keys: ['community', 'stories', 'memories', 'archives'] },
-  { label: 'ГЭР БҮЛ', keys: ['news', 'activities', 'chat'] },
+  { label: 'УДАМ', keys: ['dashboard', 'tree', 'people', 'relationships'] },
+  { label: 'ГЭР БҮЛ', keys: ['community', 'news', 'activities', 'chat'] },
   { label: 'АККАУНТ', keys: ['settings'] },
 ];
 
@@ -632,8 +631,8 @@ export default function AppShell({ children }: { children: ReactNode }) {
                 {currentFamily.role === 'owner'
                   ? 'Эзэмшигч'
                   : currentFamily.role === 'editor'
-                    ? 'Засварлагч'
-                    : currentFamily.role === 'viewer'
+                    ? 'Засагч'
+                    : currentFamily.role === 'member' || currentFamily.role === 'viewer'
                       ? 'Гишүүн'
                       : currentFamily.role}
               </small>

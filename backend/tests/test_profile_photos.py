@@ -281,3 +281,35 @@ def test_admin_person_portrait_is_super_admin_only(client, database):
     ).status_code == 403
     assert client.get(endpoint).status_code == 403
     assert client.delete(endpoint).status_code == 403
+
+
+def test_profile_photo_without_x_file_name_header_succeeds(client):
+    storage = PrivateMemoryStorage()
+    from app.main import app
+
+    app.dependency_overrides[get_storage] = lambda: storage
+    register_verified(client, "no-filename-owner@example.com")
+    family_id = client.post("/api/v1/families", json={"name": "Толгойгүй нэр"}).json()["id"]
+    person_id = client.post(
+        f"/api/v1/families/{family_id}/persons",
+        json={"first_name": "Зурагтай", "visibility": "family"},
+    ).json()["id"]
+    endpoint = f"/api/v1/families/{family_id}/persons/{person_id}/profile-photo"
+    uploaded = client.post(
+        endpoint,
+        content=png_bytes(),
+        headers={"Content-Type": "image/png"},
+    )
+    assert uploaded.status_code == 201, uploaded.text
+    url = uploaded.json()["profile_photo_url"]
+    assert client.get("/api/v1" + url).status_code == 200
+
+    # .jfif JPEG alias with X-File-Name works too
+    jfif = io.BytesIO()
+    Image.new("RGB", (32, 32), "#2f5d50").save(jfif, format="JPEG")
+    uploaded_jfif = client.post(
+        endpoint,
+        content=jfif.getvalue(),
+        headers={"Content-Type": "image/jpeg", "X-File-Name": "camera.jfif"},
+    )
+    assert uploaded_jfif.status_code == 201, uploaded_jfif.text
