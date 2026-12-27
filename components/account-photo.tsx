@@ -3,7 +3,7 @@
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import { Camera, ImagePlus, Trash2 } from 'lucide-react';
 import { API_BASE, api } from '../lib/api';
-import { announcePhotoChange, IMAGE_ACCEPT, prepareImageUpload } from '../lib/image-upload';
+import { announcePhotoChange, IMAGE_ACCEPT, preparePortraitUpload } from '../lib/image-upload';
 import './account-photo.css';
 
 export default function AccountPhoto({
@@ -63,7 +63,7 @@ export default function AccountPhoto({
     if (file.size > 25 * 1024 * 1024) { setError('Зураг 25 МБ-аас хэтрэхгүй байна.'); return; }
     setBusy(true); setError(''); setNotice('');
     try {
-      const prepared = await prepareImageUpload(file);
+      const prepared = await preparePortraitUpload(file);
       const result = await api<{ cleanup_pending: boolean }>(endpoint, { method: 'POST', body: prepared,
         headers: { 'Content-Type': prepared.type, 'X-File-Name': encodeURIComponent(prepared.name) } });
       let syncNote = '';

@@ -52,8 +52,12 @@ def _cleanup(db: Session, target: User, storage: ObjectStorage) -> None:
 
 
 async def _upload(request: Request, actor: User, target: User, db: Session, storage: ObjectStorage):
-    if (not _consume_otp_rate(db, "account-photo-user", str(actor.id), 10)
-        or not _consume_otp_rate(db, "account-photo-ip", _normalized_ip(request), 30)):
+    rate_limited = (
+        not _consume_otp_rate(db, "account-photo-user", str(actor.id), 10, commit=False)
+        or not _consume_otp_rate(db, "account-photo-ip", _normalized_ip(request), 30, commit=False)
+    )
+    db.commit()
+    if rate_limited:
         raise HTTPException(429, "Түр хүлээгээд дахин оролдоно уу.")
     maximum = get_settings().photo_max_upload_bytes
     data = bytearray()
@@ -61,8 +65,12 @@ async def _upload(request: Request, actor: User, target: User, db: Session, stor
         if len(data) + len(chunk) > maximum:
             raise HTTPException(413, "Зургийн файл хэт том байна.")
         data.extend(chunk)
-    _, _, _, _, clean = _image_payload(request.headers.get("x-file-name", "portrait.jpg"),
-        request.headers.get("content-type", ""), bytes(data))
+    _, _, _, _, clean = _image_payload(
+        request.headers.get("x-file-name") or "portrait.jpg",
+        request.headers.get("content-type", ""),
+        bytes(data),
+        include_original=False,
+    )
     with Image.open(io.BytesIO(clean)) as image:
         image.thumbnail((640, 640))
         output = io.BytesIO()

@@ -39,7 +39,7 @@ function imageName(original: string, type: string) {
   return `${stem}.${type === 'image/png' ? 'png' : type === 'image/webp' ? 'webp' : 'jpg'}`;
 }
 
-async function decodeToCanvas(file: File): Promise<HTMLCanvasElement> {
+async function decodeToCanvas(file: File, maxDimension = MAX_DIMENSION): Promise<HTMLCanvasElement> {
   if (typeof document === 'undefined') throw new Error(CONVERT_MESSAGE);
   let width = 0;
   let height = 0;
@@ -79,7 +79,7 @@ async function decodeToCanvas(file: File): Promise<HTMLCanvasElement> {
 
   try {
     if (!width || !height || width * height > 40_000_000) throw new Error(CONVERT_MESSAGE);
-    const scale = Math.max(width, height) > MAX_DIMENSION ? MAX_DIMENSION / Math.max(width, height) : 1;
+    const scale = Math.max(width, height) > maxDimension ? maxDimension / Math.max(width, height) : 1;
     const targetW = Math.max(1, Math.round(width * scale));
     const targetH = Math.max(1, Math.round(height * scale));
     const canvas = document.createElement('canvas');
@@ -96,15 +96,33 @@ async function decodeToCanvas(file: File): Promise<HTMLCanvasElement> {
   }
 }
 
-async function convertToJpeg(file: File): Promise<Blob> {
-  const canvas = await decodeToCanvas(file);
-  let blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.9));
+async function convertToJpeg(file: File, maxDimension = MAX_DIMENSION, quality = 0.9): Promise<Blob> {
+  const canvas = await decodeToCanvas(file, maxDimension);
+  let blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality));
   if (!blob || blob.type !== 'image/jpeg') throw new Error(CONVERT_MESSAGE);
   if (blob.size > TARGET_LIMIT) {
     blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.78));
     if (!blob || blob.type !== 'image/jpeg') throw new Error(CONVERT_MESSAGE);
   }
   return blob;
+}
+
+export async function preparePortraitUpload(file: File): Promise<File> {
+  if (!file.size) throw new Error('Хоосон файл байна. Өөр зураг сонгоно уу.');
+  if (file.size > RAW_LIMIT) throw new Error('Зургийн файл 25 МБ-аас хэтрэхгүй байна.');
+  const type = detectedImageType(new Uint8Array(await file.slice(0, 32).arrayBuffer()));
+  if (!type && !file.type.startsWith('image/')) {
+    throw new Error('Зургийн файл сонгоно уу (JPG, PNG, WebP, HEIC, GIF, BMP, TIFF, AVIF).');
+  }
+  if ((type === 'image/jpeg' || type === 'image/png' || type === 'image/webp') && file.size <= 350 * 1024) {
+    return new File([file], imageName(file.name, type), { type, lastModified: file.lastModified });
+  }
+  try {
+    const blob = await convertToJpeg(file, 1024, 0.86);
+    return new File([blob], imageName(file.name, 'image/jpeg'), { type: 'image/jpeg', lastModified: file.lastModified });
+  } catch {
+    return prepareImageUpload(file);
+  }
 }
 
 export async function prepareImageUpload(file: File): Promise<File> {

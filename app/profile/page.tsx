@@ -19,7 +19,7 @@ import {
 import { useAppShellContext } from '../../components/app-shell';
 import ProfilePhoto from '../../components/profile-photo';
 import MongolianZodiacCard from '../../components/mongolian-zodiac-card';
-import { announcePhotoChange, IMAGE_ACCEPT, prepareImageUpload } from '../../lib/image-upload';
+import { announcePhotoChange, IMAGE_ACCEPT, preparePortraitUpload } from '../../lib/image-upload';
 
 type EventItem = {
   id: string;
@@ -81,6 +81,8 @@ function ProfilePageContent() {
   const [editing, setEditing] = useState(false);
   const [editingIsAlive, setEditingIsAlive] = useState(true);
   const [loading, setLoading] = useState(true);
+  const [timelineRevision, setTimelineRevision] = useState(0);
+  const [localPhotoPreview, setLocalPhotoPreview] = useState<string | null>(null);
 
   async function load(fid: string, pid: string, requestId?: number) {
     profileAbortRef.current?.abort();
@@ -294,6 +296,7 @@ function ProfilePageContent() {
       if (requestId !== profileRequestRef.current || mutationId !== mutationRequestRef.current) return;
       const refreshId = ++profileRequestRef.current;
       await load(family, id, refreshId);
+      setTimelineRevision((v) => v + 1);
       if (refreshId === profileRequestRef.current && mutationId === mutationRequestRef.current) setNotice('Намтар хадгалагдлаа.');
     } catch (cause) {
       if (requestId === profileRequestRef.current && mutationId === mutationRequestRef.current) setError(cause instanceof ApiError && [401,403,404,409,422].includes(cause.status) ? cause.message : 'Намтрыг хадгалж чадсангүй. Дахин оролдоно уу.');
@@ -328,6 +331,7 @@ function ProfilePageContent() {
       if (requestId !== profileRequestRef.current || mutationId !== mutationRequestRef.current) return;
       const refreshId = ++profileRequestRef.current;
       await load(family, id, refreshId);
+      setTimelineRevision((v) => v + 1);
       if (refreshId !== profileRequestRef.current || mutationId !== mutationRequestRef.current) return;
       setEditing(false);
       setNotice('Профайл хадгалагдлаа.');
@@ -351,8 +355,11 @@ function ProfilePageContent() {
     const mutationId = ++mutationRequestRef.current;
     setMutationBusy(true);
     setError('');
+    let previewUrl: string | null = null;
     try {
-      const prepared = await prepareImageUpload(file);
+      const prepared = await preparePortraitUpload(file);
+      previewUrl = URL.createObjectURL(prepared);
+      setLocalPhotoPreview(previewUrl);
       const result = await api<{ profile_photo_url: string }>(
         `/families/${family}/persons/${id}/profile-photo`,
         {
@@ -365,16 +372,13 @@ function ProfilePageContent() {
       setPerson((current) => current ? { ...current, profile_photo_url: result.profile_photo_url } : current);
       announcePhotoChange({ endpoint: `/families/${family}/persons/${id}/profile-photo`, hasPhoto: true, url: result.profile_photo_url });
       if (user?.person_id && id === user.person_id) {
-        try {
-          await api('/auth/me/photo', {
-            method: 'POST',
-            body: prepared,
-            headers: { 'Content-Type': prepared.type, 'X-File-Name': encodeURIComponent(prepared.name) },
-          });
+        void api('/auth/me/photo', {
+          method: 'POST',
+          body: prepared,
+          headers: { 'Content-Type': prepared.type, 'X-File-Name': encodeURIComponent(prepared.name) },
+        }).then(() => {
           announcePhotoChange({ endpoint: '/auth/me/photo', hasPhoto: true, url: `/auth/me/photo?v=${Date.now()}` });
-        } catch {
-          // Person photo succeeded; account photo sync is best-effort.
-        }
+        }).catch(() => undefined);
       }
       setNotice('Профайл зургийг шинэчиллээ.');
     } catch (cause) {
@@ -384,6 +388,10 @@ function ProfilePageContent() {
           : 'Зургийг хадгалж чадсангүй. Дахин оролдоно уу.');
       }
     } finally {
+      if (previewUrl) {
+        URL.revokeObjectURL(previewUrl);
+      }
+      setLocalPhotoPreview(null);
       if (mutationId === mutationRequestRef.current) setMutationBusy(false);
     }
   }
@@ -441,11 +449,34 @@ function ProfilePageContent() {
       if (requestId !== profileRequestRef.current || mutationId !== mutationRequestRef.current) return;
       const refreshId = ++profileRequestRef.current;
       await load(family, id, refreshId);
+      setTimelineRevision((v) => v + 1);
       if (refreshId !== profileRequestRef.current || mutationId !== mutationRequestRef.current) return;
       formElement.reset();
       setNotice('Үйл явдал нэмэгдлээ.');
     } catch (cause) {
       if (requestId === profileRequestRef.current && mutationId === mutationRequestRef.current) setError(cause instanceof ApiError && [401,403,404,409,422].includes(cause.status) ? cause.message : 'Үйл явдал нэмж чадсангүй. Дахин оролдоно уу.');
+    } finally {
+      if (mutationId === mutationRequestRef.current) setMutationBusy(false);
+    }
+  }
+
+  async function deleteEvent(eventId: string) {
+    if (!family || !id || mutationBusy) return;
+    if (typeof window !== 'undefined' && !window.confirm('Энэ үйл явдлыг устгах уу?')) return;
+    const requestId = profileRequestRef.current;
+    const mutationId = ++mutationRequestRef.current;
+    setMutationBusy(true);
+    setError('');
+    try {
+      await api<void>(`/families/${family}/persons/${id}/events/${eventId}`, { method: 'DELETE' });
+      if (requestId !== profileRequestRef.current || mutationId !== mutationRequestRef.current) return;
+      setEvents((prev) => prev.filter((item) => item.id !== eventId));
+      setTimelineRevision((v) => v + 1);
+      setNotice('Үйл явдал устгагдлаа.');
+    } catch (cause) {
+      if (requestId === profileRequestRef.current && mutationId === mutationRequestRef.current) {
+        setError(cause instanceof ApiError ? cause.message : 'Үйл явдал устгаж чадсангүй.');
+      }
     } finally {
       if (mutationId === mutationRequestRef.current) setMutationBusy(false);
     }
@@ -500,12 +531,20 @@ function ProfilePageContent() {
 
         <header className="profile-hero">
           <div className="profile-portrait">
-            <ProfilePhoto
-              className="personavatar large profile-photo profile-photo-object"
-              url={person.profile_photo_url}
-              name={personName(person) || 'Нэргүй хүн'}
-              fallback={initials(person)}
-            />
+            {localPhotoPreview ? (
+              <img
+                className="personavatar large profile-photo profile-photo-object"
+                src={localPhotoPreview}
+                alt={`${personName(person) || 'Нэргүй хүн'}-ийн зураг`}
+              />
+            ) : (
+              <ProfilePhoto
+                className="personavatar large profile-photo profile-photo-object"
+                url={person.profile_photo_url}
+                name={personName(person) || 'Нэргүй хүн'}
+                fallback={initials(person)}
+              />
+            )}
             {person.can_edit_profile && (
               <div className="profile-photo-tools">
                 <label className="profile-photo-upload" htmlFor="person-profile-photo">
@@ -556,7 +595,7 @@ function ProfilePageContent() {
         </header>
 
         <div className="profile-grid">
-          <div className="card profile-card profile-timeline-card"><PersonTimeline key={`${family}-${person.id}`} familyId={family} personId={person.id} /></div>
+          <div className="card profile-card profile-timeline-card"><PersonTimeline key={`${family}-${person.id}-${timelineRevision}`} familyId={family} personId={person.id} /></div>
           <section className="card profile-card">
             <div className="profile-card-heading">
               <div><h2>Үндсэн мэдээлэл</h2></div>
@@ -629,7 +668,10 @@ function ProfilePageContent() {
           <section className="card profile-card">
             <div className="profile-card-heading">
               <div><h2>Архив</h2></div>
-              <Link href={`/archives?family=${encodeURIComponent(family)}`}>Бүгд →</Link>
+              <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+                <Link href={`/archives/new?family=${encodeURIComponent(family)}`}>+ Нэмэх</Link>
+                <Link href={`/archives?family=${encodeURIComponent(family)}`}>Бүгд →</Link>
+              </div>
             </div>
             {archiveState === 'loading' && <p className="profile-empty" role="status" aria-live="polite">Ачаалж байна…</p>}
             {archiveState === 'restricted' && <p className="profile-private" role="status">Харагдах эрхгүй.</p>}
@@ -649,7 +691,10 @@ function ProfilePageContent() {
           <section className="card profile-card">
             <div className="profile-card-heading">
               <div><h2>Түүх</h2></div>
-              <Link href={`/stories?family=${encodeURIComponent(family)}`}>Бүгд →</Link>
+              <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+                <Link href={`/stories/new?family=${encodeURIComponent(family)}`}>+ Нэмэх</Link>
+                <Link href={`/stories?family=${encodeURIComponent(family)}`}>Бүгд →</Link>
+              </div>
             </div>
             {storyState === 'loading' && <p className="profile-empty" role="status" aria-live="polite">Ачаалж байна…</p>}
             {storyState === 'restricted' && <p className="profile-private" role="status">Харагдах эрхгүй.</p>}
@@ -669,7 +714,10 @@ function ProfilePageContent() {
           <section className="card profile-card">
             <div className="profile-card-heading">
               <div><h2>Дурсамж</h2></div>
-              <Link href={`/memories?family=${encodeURIComponent(family)}`}>Бүгд →</Link>
+              <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+                <Link href={`/memories/new?family=${encodeURIComponent(family)}`}>+ Нэмэх</Link>
+                <Link href={`/memories?family=${encodeURIComponent(family)}`}>Бүгд →</Link>
+              </div>
             </div>
 
             {memoryState === 'loading' && (
@@ -700,13 +748,13 @@ function ProfilePageContent() {
             {memoryState === 'ready' && memories.length > 0 && (
               <div className="history-list">
                 {memories.map((memory) => (
-                  <div className="history-item" key={memory.id}>
+                  <Link className="history-item" key={memory.id} href={`/memories/${memory.id}?family=${encodeURIComponent(family)}`}>
                     <strong>{memory.title}</strong>
                     <span>
                       {memory.memory_date ?? 'Огноогүй'}
                       {memory.description ? ` · ${memory.description}` : ''}
                     </span>
-                  </div>
+                  </Link>
                 ))}
               </div>
             )}
@@ -720,10 +768,12 @@ function ProfilePageContent() {
             {biographyState === 'ready' && (
               <>
                 <p className="profile-text">{biography || 'Намтар алга.'}</p>
-                <form onSubmit={saveBiography}>
-                  <label>Намтар<textarea value={biography} onChange={(event) => setBiography(event.target.value)} maxLength={50000} /></label>
-                  <button className="primary" type="submit" disabled={mutationBusy}>{mutationBusy ? "Хадгалж байна…" : "Намтар хадгалах"}</button>
-                </form>
+                {person.can_edit_profile && (
+                  <form onSubmit={saveBiography}>
+                    <label>Намтар<textarea value={biography} onChange={(event) => setBiography(event.target.value)} maxLength={50000} /></label>
+                    <button className="primary" type="submit" disabled={mutationBusy}>{mutationBusy ? "Хадгалж байна…" : "Намтар хадгалах"}</button>
+                  </form>
+                )}
               </>
             )}
           </section>
@@ -735,13 +785,25 @@ function ProfilePageContent() {
             {marriageState === 'error' && <div className="profile-inline-error" role="alert"><p>Ачаалж чадсангүй.</p><button type="button" onClick={() => void retry()}>Дахин оролдох</button></div>}
             {marriageState === 'ready' && (marriages.length === 0
               ? <p className="profile-empty">Бүртгэлгүй.</p>
-              : marriages.map((marriage) => (
-                  <div className="history-item" key={marriage.id}>
-                    <strong>{marriage.other_person ? personName(marriage.other_person) : 'Хань'}</strong>
-                    <span>{marriage.status === 'married' ? 'Одоо хамт' : marriage.status === 'divorced' ? 'Салсан' : 'Бэлэвсэн'}</span>
-                    <small>{marriage.start_date ?? 'Тодорхойгүй'} – {marriage.end_date ?? (marriage.status === 'married' ? 'Одоо' : 'Тодорхойгүй')}</small>
-                  </div>
-                ))
+              : <div className="history-list">{marriages.map((marriage) => (
+                  marriage.other_person ? (
+                    <Link
+                      className="history-item"
+                      key={marriage.id}
+                      href={`/profile?family=${encodeURIComponent(family)}&person=${encodeURIComponent(marriage.other_person.id)}`}
+                    >
+                      <strong>{personName(marriage.other_person)}</strong>
+                      <span>{marriage.status === 'married' ? 'Одоо хамт' : marriage.status === 'divorced' ? 'Салсан' : 'Бэлэвсэн'}</span>
+                      <small>{marriage.start_date ?? 'Тодорхойгүй'} – {marriage.end_date ?? (marriage.status === 'married' ? 'Одоо' : 'Тодорхойгүй')}</small>
+                    </Link>
+                  ) : (
+                    <div className="history-item" key={marriage.id}>
+                      <strong>Хань</strong>
+                      <span>{marriage.status === 'married' ? 'Одоо хамт' : marriage.status === 'divorced' ? 'Салсан' : 'Бэлэвсэн'}</span>
+                      <small>{marriage.start_date ?? 'Тодорхойгүй'} – {marriage.end_date ?? (marriage.status === 'married' ? 'Одоо' : 'Тодорхойгүй')}</small>
+                    </div>
+                  )
+                ))}</div>
             )}
           </section>
 
@@ -753,19 +815,35 @@ function ProfilePageContent() {
             {eventState === 'ready' && (
               <>
                 {events.length === 0 ? <p className="profile-empty">Бүртгэлгүй.</p> : events.map((item) => (
-                  <div className="history-item" key={item.id}>
-                    <strong>{item.title}</strong>
-                    <span>{item.event_date ?? 'Он тодорхойгүй'}</span>
-                    {item.description && <small>{item.description}</small>}
+                  <div className="history-item" key={item.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
+                    <div>
+                      <strong>{item.title}</strong>
+                      <span>{item.event_date ?? 'Он тодорхойгүй'}</span>
+                      {item.description && <small>{item.description}</small>}
+                    </div>
+                    {person.can_edit_profile && (
+                      <button
+                        type="button"
+                        onClick={() => void deleteEvent(item.id)}
+                        disabled={mutationBusy}
+                        aria-label={`${item.title} үйл явдлыг устгах`}
+                        title="Устгах"
+                        style={{ padding: '4px 8px', minHeight: 30, fontSize: 12 }}
+                      >
+                        <Trash2 size={14} aria-hidden="true" />
+                      </button>
+                    )}
                   </div>
                 ))}
-                <form onSubmit={addEvent}>
-                  <label>Төрөл<select name="event_type" defaultValue="other"><option value="school">Сургууль</option><option value="work">Ажил</option><option value="move">Нүүх</option><option value="marriage">Гэрлэлт</option><option value="divorce">Салалт</option><option value="child_birth">Хүүхэд төрсөн</option><option value="other">Бусад</option></select></label>
-                  <label>Гарчиг<input name="title" required maxLength={180} /></label>
-                  <label>Огноо<input name="event_date" type="date" /></label>
-                  <label>Тайлбар<textarea name="description" maxLength={10000} /></label>
-                  <button className="primary" type="submit" disabled={mutationBusy}>{mutationBusy ? "Хадгалж байна…" : "Үйл явдал нэмэх"}</button>
-                </form>
+                {person.can_edit_profile && (
+                  <form onSubmit={addEvent}>
+                    <label>Төрөл<select name="event_type" defaultValue="other"><option value="school">Сургууль</option><option value="work">Ажил</option><option value="move">Нүүх</option><option value="marriage">Гэрлэлт</option><option value="divorce">Салалт</option><option value="child_birth">Хүүхэд төрсөн</option><option value="other">Бусад</option></select></label>
+                    <label>Гарчиг<input name="title" required maxLength={180} /></label>
+                    <label>Огноо<input name="event_date" type="date" /></label>
+                    <label>Тайлбар<textarea name="description" maxLength={10000} /></label>
+                    <button className="primary" type="submit" disabled={mutationBusy}>{mutationBusy ? "Хадгалж байна…" : "Үйл явдал нэмэх"}</button>
+                  </form>
+                )}
               </>
             )}
           </section>

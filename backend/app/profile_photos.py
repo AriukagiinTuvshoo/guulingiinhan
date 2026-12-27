@@ -52,14 +52,16 @@ async def _read_sanitized_profile_upload(
     """Apply the shared portrait rate, size, format, and metadata-stripping rules."""
     settings = get_settings()
     ip = _normalized_ip(request)
-    if any(
-        not _consume_otp_rate(db, kind, value, limit)
+    rate_limited = any(
+        not _consume_otp_rate(db, kind, value, limit, commit=False)
         for kind, value, limit in (
             ("profile_photo_user", str(user.id), settings.photo_upload_user_per_minute),
             ("profile_photo_family", str(family_id), settings.photo_upload_family_per_minute),
             ("profile_photo_ip", ip, settings.photo_upload_ip_per_minute),
         )
-    ):
+    )
+    db.commit()
+    if rate_limited:
         raise HTTPException(status_code=429, detail="Зургийг хэт олон удаа оруулах гэж байна. Түр хүлээнэ үү.")
 
     content_length = request.headers.get("content-length")
@@ -89,7 +91,9 @@ async def _read_sanitized_profile_upload(
         "image/avif": ".avif",
     }.get(declared_type, ".jpg")
     filename = request.headers.get("x-file-name") or f"profile-photo{fallback_ext}"
-    _, _, _, _, sanitized_jpeg = _image_payload(filename, content_type, bytes(data))
+    _, _, _, _, sanitized_jpeg = _image_payload(
+        filename, content_type, bytes(data), include_original=False
+    )
     return sanitized_jpeg
 
 

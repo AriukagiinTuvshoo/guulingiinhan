@@ -29,7 +29,7 @@ import {
 } from 'lucide-react';
 import { ApiError, api, Family, Person, personName, TreeData } from '../../lib/api';
 import { findDuplicatePeople } from '../../lib/duplicates';
-import { announcePhotoChange, IMAGE_ACCEPT, prepareImageUpload } from '../../lib/image-upload';
+import { announcePhotoChange, IMAGE_ACCEPT, preparePortraitUpload } from '../../lib/image-upload';
 import ProfilePhoto from '../profile-photo';
 import AdminAnnouncements from '../admin-announcements';
 import SharedAncestryReview from '../shared-ancestry-review';
@@ -816,7 +816,7 @@ export default function AdminV3Workspace() {
     if (!familyId) return;
     setSaving(true);
     try {
-      const prepared = await prepareImageUpload(file);
+      const prepared = await preparePortraitUpload(file);
       const endpoint = `/families/${encodeURIComponent(familyId)}/persons/${encodeURIComponent(person.id)}/profile-photo`;
       const result = await api<{ profile_photo_url?: string }>(endpoint, {
         method: 'POST',

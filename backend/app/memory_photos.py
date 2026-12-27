@@ -239,7 +239,7 @@ def _visible_memory_photo_page(
 
 
 def _image_payload(
-    filename: str, content_type: str, data: bytes
+    filename: str, content_type: str, data: bytes, *, include_original: bool = True
 ) -> tuple[str, int, int, bytes, bytes]:
     suffix = PurePath(filename.replace("\\", "/")).suffix.lower()
     try:
@@ -278,29 +278,32 @@ def _image_payload(
                 oriented_image.info.clear()
                 width, height = oriented_image.size
 
-                original = io.BytesIO()
                 output_mime = mime_type
-                if fmt == "JPEG":
-                    oriented_image.save(
-                        original, format="JPEG", quality=95, optimize=True,
-                        exif=b"", icc_profile=b"",
-                    )
-                elif fmt == "PNG" or fmt == "GIF":
-                    output_mime = "image/png"
-                    oriented_image.save(original, format="PNG", optimize=True)
-                elif fmt == "WEBP":
-                    oriented_image.save(
-                        original, format="WEBP", quality=95, method=6,
-                        exif=b"", xmp=b"", icc_profile=b"",
-                    )
-                else:
-                    output_mime = "image/jpeg"
-                    oriented_image.convert("RGB").save(
-                        original, format="JPEG", quality=95, optimize=True,
-                        exif=b"", icc_profile=b"",
-                    )
+                original_bytes = b""
+                if include_original:
+                    original = io.BytesIO()
+                    if fmt == "JPEG":
+                        oriented_image.save(
+                            original, format="JPEG", quality=95, optimize=True,
+                            exif=b"", icc_profile=b"",
+                        )
+                    elif fmt == "PNG" or fmt == "GIF":
+                        output_mime = "image/png"
+                        oriented_image.save(original, format="PNG", optimize=True)
+                    elif fmt == "WEBP":
+                        oriented_image.save(
+                            original, format="WEBP", quality=95, method=6,
+                            exif=b"", xmp=b"", icc_profile=b"",
+                        )
+                    else:
+                        output_mime = "image/jpeg"
+                        oriented_image.convert("RGB").save(
+                            original, format="JPEG", quality=95, optimize=True,
+                            exif=b"", icc_profile=b"",
+                        )
+                    original_bytes = original.getvalue()
 
-                thumbnail_image = oriented_image.copy()
+                thumbnail_image = oriented_image if not include_original else oriented_image.copy()
                 thumbnail_image.thumbnail(THUMBNAIL_MAX_SIZE, Image.Resampling.LANCZOS)
                 thumbnail_image = thumbnail_image.convert("RGB")
                 thumbnail_image.info.clear()
@@ -308,7 +311,7 @@ def _image_payload(
                 thumbnail_image.save(
                     thumbnail, format="JPEG", quality=82, optimize=True, exif=b""
                 )
-                return output_mime, width, height, original.getvalue(), thumbnail.getvalue()
+                return output_mime, width, height, original_bytes, thumbnail.getvalue()
     except HTTPException:
         raise
     except (UnidentifiedImageError, OSError, SyntaxError, Image.DecompressionBombError,
