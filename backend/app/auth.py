@@ -1641,6 +1641,8 @@ def request_phone_registration(
     db: Session = Depends(get_db),
     sms: SmsProvider = Depends(get_sms_provider),
 ):
+    if get_settings().app_env in {"staging", "production"}:
+        raise HTTPException(410, "Verify.mn баталгаажуулалттай бүртгэлийг ашиглана уу.")
     identity = _phone_identity(db, body.phone)
     return _create_phone_challenge(
         db=db,
@@ -1660,6 +1662,8 @@ def verify_phone_registration(
     db: Session = Depends(get_db),
     _sms: SmsProvider = Depends(get_sms_provider),
 ):
+    if get_settings().app_env in {"staging", "production"}:
+        raise HTTPException(410, "Verify.mn баталгаажуулалттай бүртгэлийг ашиглана уу.")
     if not _consume_otp_rate(db, "login-ip", _normalized_ip(request), 10):
         raise HTTPException(
             status_code=429, detail="Хэт олон оролдлого. Түр хүлээгээд дахин оролдоно уу."

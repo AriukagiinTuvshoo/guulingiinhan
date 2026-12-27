@@ -9,6 +9,14 @@ import LivingTreeAuthPortal from '../../components/living-tree-auth-portal';
 
 type Mode = 'email' | 'phone';
 
+type PhoneChallenge = {
+  challenge_id: string;
+  challenge_token: string;
+  sms_uri: string;
+  sms_text: string;
+  expires_in: number;
+};
+
 function composeDisplayName(surname: string, givenName: string) {
   return [surname.trim(), givenName.trim()].filter(Boolean).join(' ');
 }
@@ -59,7 +67,8 @@ export default function RegisterPage() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
-  const phoneEnabled = true;
+  const [phoneEnabled, setPhoneEnabled] = useState(true);
+  const [phoneChallenge, setPhoneChallenge] = useState<PhoneChallenge | null>(null);
   const [emailEnabled, setEmailEnabled] = useState<boolean>(true);
   const [googleEnabled, setGoogleEnabled] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
@@ -82,6 +91,9 @@ export default function RegisterPage() {
       .catch(() => {
         // Keep optimistic email form available during backend cold-start wake-up.
       });
+    api<{ verification_provider: string | null }>('/auth/phone/config')
+      .then((result) => setPhoneEnabled(result.verification_provider === 'verify_mn'))
+      .catch(() => { /* The server still requires verification if discovery fails. */ });
     api<{ enabled: boolean }>('/auth/google/config').then((result) => setGoogleEnabled(result.enabled)).catch(() => setGoogleEnabled(false));
   }, []);
 
@@ -159,12 +171,32 @@ export default function RegisterPage() {
     }
     setBusy(true);
     try {
-      const displayName = composeDisplayName(surname, givenName);
-      await api<{ message: string }>('/auth/register/phone', {
+      if (!phoneChallenge) {
+        const challenge = await api<PhoneChallenge>('/auth/register/phone/request', {
+          method: 'POST',
+          body: JSON.stringify({ phone }),
+        });
+        setPhoneChallenge(challenge);
+        return;
+      }
+      const result = await api<{ status: 'pending' | 'verified' | 'expired' }>('/auth/register/phone', {
         method: 'POST',
-        body: JSON.stringify({ phone, password, display_name: displayName }),
+        body: JSON.stringify({
+          challenge_id: phoneChallenge.challenge_id,
+          challenge_token: phoneChallenge.challenge_token,
+          password,
+          display_name: composeDisplayName(surname, givenName),
+        }),
       });
-      // Automatically sign in the newly registered phone user and enter invite or onboarding
+      if (result.status === 'pending') {
+        setNotice('SMS хараахан баталгаажаагүй байна. Илгээсний дараа дахин шалгана уу.');
+        return;
+      }
+      setPhoneChallenge(null);
+      if (result.status === 'expired') {
+        setError('Баталгаажуулах хугацаа дууслаа. Шинэ хүсэлт эхлүүлнэ үү.');
+        return;
+      }
       try {
         await api('/auth/login', {
           method: 'POST',
@@ -193,6 +225,7 @@ export default function RegisterPage() {
 
   function chooseMode(nextMode: Mode) {
     setMode(nextMode);
+    setPhoneChallenge(null);
     setRegisteredEmail('');
     setNotice('');
     setError('');
@@ -257,7 +290,7 @@ export default function RegisterPage() {
       ) : mode === 'email' && !emailEnabled ? (
         <div className="authv2-unavailable" role="status">
           <strong>Имэйл бүртгэл түр хаалттай</strong>
-          <p>Баталгаажуулах имэйл илгээх үйлчилгээ тохируулагдаагүй байна. Та «Утасны дугаараар» табаар шууд бүртгүүлж болно.</p>
+          <p>Баталгаажуулах имэйл илгээх үйлчилгээ тохируулагдаагүй байна. Та «Утасны дугаараар» табаар баталгаажуулж бүртгүүлж болно.</p>
         </div>
       ) : registeredEmail && mode === 'email' ? (
         <div className="authv2-complete">
@@ -316,7 +349,7 @@ export default function RegisterPage() {
           <label htmlFor="register-phone-given-name">Нэр</label>
           <input id="register-phone-given-name" name="given_name" autoComplete="given-name" maxLength={59} required />
           <label htmlFor="register-phone">Утасны дугаар</label>
-          <input id="register-phone" name="phone" type="tel" autoComplete="tel" maxLength={20} placeholder="99112233" required />
+          <input id="register-phone" name="phone" readOnly={Boolean(phoneChallenge)} type="tel" autoComplete="tel" maxLength={20} placeholder="99112233" required />
           <label htmlFor="register-phone-password">Нууц үг</label>
           <div className="authv2-password">
             <input
@@ -351,9 +384,24 @@ export default function RegisterPage() {
           </div>
           <div id="register-phone-password-help">{passwordChecklist}</div>
           <p className="authv2-help">
-            Утасны бүртгэл нь удмын админ таны асуумж болон дугаарыг баталсны дараа удмын модонд бүрэн нэвтрэх эрхтэй болно.
+            Бүртгэл үүсгэхийн тулд утасны дугаараа SMS-ээр баталгаажуулна. Удмын модонд нэвтрэх эрхийг удмын админ тусад нь батална.
           </p>
-          <button type="submit" className="authv2-submit" disabled={!ready || busy}>{busy ? 'Бүртгэж байна…' : 'Бүртгэл үүсгэх'} <ArrowRight size={16} /></button>
+          {phoneChallenge && (
+            <div className="authv2-help">
+              <p>Бүртгүүлэх дугаараасаа Verify.mn-ийн бэлдсэн SMS-ийг илгээж, дараа нь баталгаажуулна уу.</p>
+              <a className="authv2-submit" href={phoneChallenge.sms_uri}>SMS апп нээх</a>
+              <p>SMS-ийн текст <code>{phoneChallenge.sms_text}</code></p>
+              <button type="button" disabled={busy} onClick={() => {
+                setPhoneChallenge(null);
+                setNotice('');
+                setError('');
+              }}>Дугаар солих / шинэ хүсэлт</button>
+            </div>
+          )}
+          <button type="submit" className="authv2-submit" disabled={!ready || !phoneEnabled || busy}>
+            {busy ? 'Түр хүлээнэ үү…' : phoneChallenge ? 'SMS шалгаж бүртгүүлэх' : 'SMS баталгаажуулалт эхлүүлэх'}
+            <ArrowRight size={16} />
+          </button>
         </form>
       )}
 

@@ -14,7 +14,6 @@ from sqlalchemy.orm import Session
 from app.auth import (
     GenericEmailResponse,
     PhoneOtpRequestInput,
-    PhoneRegisterInput,
     _audit_auth_event,
     _consume_otp_rate,
     _create_email_token,
@@ -45,10 +44,6 @@ from app.models import (
 from app.verify_mn import VerificationProvider, get_verification_provider
 
 router = APIRouter(prefix="/auth", tags=["account phone verification"])
-
-
-class PhonePasswordRegister(PhoneRegisterInput):
-    password: str = Field(min_length=8, max_length=128)
 
 
 class PhoneStartInput(PhoneOtpRequestInput):
@@ -97,30 +92,6 @@ def reauthenticate(db: Session, request: Request, user: User, password: str | No
         ))
         if not recent:
             raise HTTPException(401, "Дахин нэвтэрч баталгаажуулна уу.")
-
-
-@router.post("/register/phone", response_model=GenericEmailResponse, status_code=201)
-def register_phone_password(body: PhonePasswordRegister, request: Request,
-                            db: Session = Depends(get_db)):
-    if not _consume_otp_rate(db, "phone-register-ip", _normalized_ip(request), 5):
-        raise HTTPException(429, "Түр хүлээгээд дахин оролдоно уу.")
-    # Apply password work on both paths; generic output does not disclose ownership.
-    encoded = _password_hash(body.password)
-    existing = db.scalar(select(LoginIdentity.id).where(
-        LoginIdentity.provider == "phone", LoginIdentity.normalized_identifier == body.phone,
-    ))
-    if not existing:
-        user = User(display_name=body.display_name, password_hash=encoded)
-        db.add(user)
-        db.flush()
-        db.add(LoginIdentity(user_id=user.id, provider="phone",
-                             normalized_identifier=body.phone, display_identifier=body.phone))
-        _audit_auth_event(db, user.id, "phone.password_registered", "user", user.id)
-        try:
-            db.commit()
-        except IntegrityError:
-            db.rollback()
-    return GenericEmailResponse(message="Хүсэлтийг хүлээн авлаа. Нэвтэрсний дараа тохиргооноос утсаа баталгаажуулна уу.")
 
 
 def _start(db: Session, request: Request, phone: str, purpose: str,
@@ -225,6 +196,57 @@ def _check(db: Session, body: VerificationInput, purpose: str, user_id: UUID | N
         return row, "verified"
     db.commit()
     return row, "pending"
+
+
+class PhoneRegistrationConfirm(VerificationInput):
+    password: str = Field(min_length=8, max_length=128)
+    display_name: str = Field(min_length=1, max_length=120)
+
+
+@router.post("/register/phone/request", response_model=PhoneSessionOutput, status_code=202)
+def start_verified_phone_registration(
+    body: PhoneOtpRequestInput, request: Request, db: Session = Depends(get_db),
+    provider: VerificationProvider = Depends(get_verification_provider),
+):
+    return _start(db, request, body.phone, "phone_registration", None, provider)
+
+
+@router.post("/register/phone", response_model=VerificationState)
+def register_verified_phone(
+    body: PhoneRegistrationConfirm, db: Session = Depends(get_db),
+    provider: VerificationProvider = Depends(get_verification_provider),
+):
+    row, status = _check(db, body, "phone_registration", None, provider)
+    if status != "verified":
+        return VerificationState(status=status)
+
+    display_name = body.display_name.strip()
+    if not display_name:
+        raise HTTPException(422, "Овог, нэрээ оруулна уу.")
+    existing = db.scalar(select(LoginIdentity.id).where(
+        LoginIdentity.provider == "phone",
+        LoginIdentity.normalized_identifier == row.phone_e164,
+    ))
+    if existing is not None:
+        raise HTTPException(409, "Энэ дугаараар бүртгэл үүсгэх боломжгүй байна.")
+
+    now = datetime.now(UTC)
+    user = User(display_name=display_name, password_hash=_password_hash(body.password))
+    db.add(user)
+    try:
+        db.flush()
+        db.add(LoginIdentity(
+            user_id=user.id, provider="phone", normalized_identifier=row.phone_e164,
+            display_identifier=row.phone_e164, verified_at=now,
+        ))
+        row.status = "consumed"
+        row.consumed_at = now
+        _audit_auth_event(db, user.id, "phone.password_registered", "user", user.id)
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "Энэ дугаараар бүртгэл үүсгэх боломжгүй байна.") from None
+    return VerificationState(status="verified")
 
 
 @router.post("/me/phone/verification/confirm", response_model=VerificationState)

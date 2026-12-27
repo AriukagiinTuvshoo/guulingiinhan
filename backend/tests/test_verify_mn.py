@@ -64,20 +64,30 @@ def start(client, phone="99112233"):
     return result.json()
 
 
-def test_phone_password_registration_login_does_not_call_sms(client, database, provider):
-    result = client.post("/api/v1/auth/register/phone", json={
-        "phone": "99112233", "password": TEST_PASSWORD, "display_name": "Local test account",
-    })
-    assert result.status_code == 201
-    assert client.get("/api/v1/auth/me").status_code == 401
-    login = client.post("/api/v1/auth/login", json={"identifier": "99112233", "password": TEST_PASSWORD})
-    assert login.status_code == 200
-    assert not provider.sessions
+def test_phone_password_registration_requires_verify_mn(client, database, provider):
+    route = "/api/v1/auth/register/phone"
+    details = {"phone": "99112233", "password": TEST_PASSWORD, "display_name": "Local test account"}
+    assert client.post(route, json=details).status_code == 422
+    started = client.post(route + "/request", json={"phone": details["phone"]})
+    assert started.status_code == 202, started.text
+    output = started.json()
+    submission = details | session_body(output)
+
+    assert client.post(route, json=submission | {"challenge_token": "X" * 43}).status_code == 400
+    assert client.post(route, json=submission).json() == {"status": "pending"}
+    assert client.post("/api/v1/auth/login", json={"identifier": "99112233", "password": TEST_PASSWORD}).status_code == 401
+    with database() as db:
+        assert not db.scalar(select(LoginIdentity.id).where(LoginIdentity.provider == "phone"))
+
+    verified(provider, database, output)
+    assert client.post(route, json=submission | {"phone": "88112233"}).json() == {"status": "verified"}
+    assert client.post(route, json=submission).json() == {"status": "expired"}
     with database() as db:
         identity = db.scalar(select(LoginIdentity).where(LoginIdentity.provider == "phone"))
-        assert identity.verified_at is None
-        assert not db.scalar(select(PhoneOtpChallenge.id))
-    assert client.post("/api/v1/auth/login", json={"identifier": "99112233", "password": "wrong"}).status_code == 401
+        assert identity.normalized_identifier == "+97699112233"
+        assert identity.verified_at is not None
+    assert client.post("/api/v1/auth/login", json={"identifier": "99112233", "password": TEST_PASSWORD}).status_code == 200
+    assert len(provider.sessions) == 1
 
 
 def test_password_spray_across_identifiers_hits_shared_ip_limit(client, database, provider):
