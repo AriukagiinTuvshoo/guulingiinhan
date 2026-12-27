@@ -30,6 +30,7 @@ import { ApiError, api, Family, User, PersonProfile } from '../lib/api';
 import ProfilePhoto from './profile-photo';
 import { PHOTO_CHANGED_EVENT, type PhotoChange } from '../lib/image-upload';
 import { needsExplicitFamily, resolveFamilyScope } from '../lib/family-scope';
+import { isDashboardRoute, isShellRoute } from '../lib/shell-routes';
 import { FamilyContext } from './family-context';
 import { useDialogFocus } from './use-dialog-focus';
 import SharedDonationBanner from './shared-donation-banner';
@@ -68,40 +69,6 @@ const NAV_GROUPS: { label: string; keys: NavItem['key'][] }[] = [
   { label: 'ГЭР БҮЛ', keys: ['news', 'activities', 'chat'] },
   { label: 'АККАУНТ', keys: ['settings'] },
 ];
-
-function isShellRoute(pathname: string) {
-  return (
-    pathname === '/families' ||
-    pathname.startsWith('/families/') ||
-    pathname === '/search' || pathname === '/relationships' ||
-    pathname === '/people' ||
-    pathname.startsWith('/people/') ||
-    pathname === '/tree' ||
-    pathname.startsWith('/tree/') ||
-    pathname === '/community' ||
-    pathname.startsWith('/community/') ||
-    pathname === '/news' ||
-    pathname === '/stories' ||
-    pathname.startsWith('/stories/') ||
-    pathname === '/memories' ||
-    pathname.startsWith('/memories/') ||
-    pathname === '/archives' ||
-    pathname.startsWith('/archives/') ||
-    pathname === '/activities' ||
-    pathname.startsWith('/activities/') ||
-    pathname === '/chat' ||
-    pathname.startsWith('/chat/') ||
-    pathname === '/settings' ||
-    pathname.startsWith('/settings/') ||
-    pathname === '/account/security' ||
-    pathname === '/profile' ||
-    pathname.startsWith('/profile/')
-  );
-}
-
-function isDashboardRoute(pathname: string) {
-  return pathname === '/dashboard' || pathname.startsWith('/dashboard/');
-}
 
 function activeKey(pathname: string): NavItem['key'] | null {
   if (pathname === '/search') return 'search';

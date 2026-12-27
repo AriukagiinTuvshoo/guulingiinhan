@@ -14,7 +14,7 @@ import './discovery.css';
 import './mobile-shell.css';
 import './editorial-polish.css';
 import './mongol-heritage-theme.css';
-import AppShell from '../components/app-shell';
+import AppShellRouter from '../components/app-shell-router';
 import { BackendWakingBanner } from '../components/backend-waking-banner';
 import { InstallAppProvider } from '../components/install-app';
 import { BRAND_THEME_COLOR } from '../lib/theme-tokens';
@@ -121,7 +121,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
             </div>
           }
         >
-          <InstallAppProvider><AppShell>{children}</AppShell></InstallAppProvider>
+          <InstallAppProvider><AppShellRouter>{children}</AppShellRouter></InstallAppProvider>
         </Suspense>
       </body>
     </html>

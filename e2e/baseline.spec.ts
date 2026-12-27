@@ -2,9 +2,9 @@ import { expect, test } from '@playwright/test';
 
 test('login form sends cross-origin CSRF token and handles invalid credentials', async ({ page }) => {
   await page.goto('/login');
+  const csrfResponse = page.waitForResponse((response) => response.url().endsWith('/auth/csrf'));
   await page.locator('#login-email').fill('missing@example.com');
   await page.locator('#login-password').fill('incorrect-password');
-  const csrfResponse = page.waitForResponse((response) => response.url().endsWith('/auth/csrf'));
   const loginResponse = page.waitForResponse((response) => response.url().endsWith('/auth/login'));
   await page.locator('button[type="submit"]').click();
   const csrf = await csrfResponse;

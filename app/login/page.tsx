@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { FormEvent, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ArrowRight, Eye, EyeOff, Mail, Smartphone } from 'lucide-react';
-import { API_BASE, ApiError, api, User } from '../../lib/api';
+import { API_BASE, ApiError, api, User, warmCsrfToken } from '../../lib/api';
 import LivingTreeAuthPortal from '../../components/living-tree-auth-portal';
 
 
@@ -69,15 +69,18 @@ export default function LoginPage() {
       router.replace(`/invite#token=${encodeURIComponent(invite)}`);
       return;
     }
-    const statusRequest = api<{ approved: boolean; clan_family_id: string | null }>('/clan/onboarding/status')
-      .catch(() => null);
-    const isAdmin = await api('/admin/me').then(() => true, () => false);
+    const status = await api<{
+      is_admin?: boolean;
+      approved: boolean;
+      clan_family_id: string | null;
+    }>('/clan/onboarding/status').catch(() => null);
+    // Older or unavailable status handlers may omit the admin flag.
+    const isAdmin = status?.is_admin ?? await api('/admin/me').then(() => true, () => false);
     if (isAdmin) {
       router.replace('/admin');
       return;
     }
 
-    const status = await statusRequest;
     if (status) {
       if (status.approved && status.clan_family_id) {
         router.replace(`/tree?family=${encodeURIComponent(status.clan_family_id)}`);
@@ -108,7 +111,7 @@ export default function LoginPage() {
     }
     setBusy(true);
     const wakeTimer = window.setTimeout(() => {
-      setNotice('Сервер амарсан горимоос асаж байна, түр хүлээнэ үү (30–50 сек)…');
+      setNotice('Нэвтрэх хүсэлт үргэлжилж байна. Түр хүлээнэ үү…');
     }, 4000);
     try {
       await api<User>('/auth/login', { method: 'POST', body: JSON.stringify({ identifier, password: values.get('password') }) });
@@ -186,7 +189,7 @@ export default function LoginPage() {
               >
                 {resendBusy ? 'Илгээж байна…' : 'Баталгаажуулах имэйл дахин илгээх'}
               </button>
-              <Link href="/email-verification" style={{ fontSize: 12.5, textDecoration: 'underline', color: 'inherit' }}>
+              <Link prefetch={false} href="/email-verification" style={{ fontSize: 12.5, textDecoration: 'underline', color: 'inherit' }}>
                 Баталгаажуулах хуудас →
               </Link>
             </div>
@@ -194,7 +197,7 @@ export default function LoginPage() {
         </div>
       )}
 
-      <form method="post" className="authv2-form" onSubmit={submitLogin}>
+      <form method="post" className="authv2-form" onSubmit={submitLogin} onFocus={warmCsrfToken}>
         <div className="login-method">
           <label htmlFor="login-email">{phoneMode ? 'Утасны дугаар' : 'Имэйл эсвэл утасны дугаар'}</label>
           <button type="button" disabled={busy} onClick={() => {
@@ -217,12 +220,12 @@ export default function LoginPage() {
         </div>
         <label htmlFor="login-password">Нууц үг</label>
         <div className="authv2-password">
-          <input id="login-password" name="password" type={showPassword ? 'text' : 'password'} autoComplete="current-password" required maxLength={128} aria-invalid={Boolean(error)} aria-describedby={error ? 'login-error' : undefined} />
+          <input id="login-password" name="password" onFocus={() => { void import('../../components/app-shell').catch(() => undefined); }} type={showPassword ? 'text' : 'password'} autoComplete="current-password" required maxLength={128} aria-invalid={Boolean(error)} aria-describedby={error ? 'login-error' : undefined} />
           <button type="button" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? 'Нууц үгийг нуух' : 'Нууц үгийг харуулах'}>
             {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
           </button>
         </div>
-        <div className="authv2-forgot-row"><Link href="/password-reset">Нууц үгээ мартсан уу?</Link></div>
+        <div className="authv2-forgot-row"><Link prefetch={false} href="/password-reset">Нууц үгээ мартсан уу?</Link></div>
         <button className="authv2-submit" type="submit" disabled={!ready || busy}>{busy ? 'Нэвтэрч байна…' : 'Нэвтрэх'} <ArrowRight size={16} /></button>
         {googleEnabled && (
           <>
@@ -234,7 +237,7 @@ export default function LoginPage() {
 
       <p className="authv2-switch">
         Бүртгэлгүй юу?{' '}
-        <Link href={pendingInvite ? `/register#invite=${encodeURIComponent(pendingInvite)}` : '/register'}>
+        <Link prefetch={false} href={pendingInvite ? `/register#invite=${encodeURIComponent(pendingInvite)}` : '/register'}>
           Бүртгэл үүсгэх
         </Link>
       </p>

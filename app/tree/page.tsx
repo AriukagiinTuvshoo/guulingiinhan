@@ -316,7 +316,10 @@ function TreePageContent() {
             ? treeData.root_person_id ?? ''
             : '';
 
-        persistSelected(nextSelectedId);
+        // Opening the default root already has the right tree data. Writing it
+        // into the URL here would trigger another family and tree fetch.
+        if (preferredPersonId) persistSelected(nextSelectedId);
+        else setSelectedId(nextSelectedId);
       } catch (cause) {
         if (sequence !== loadSequence.current || controller.signal.aborted) return;
         if (cause instanceof ApiError && cause.status === 401) {

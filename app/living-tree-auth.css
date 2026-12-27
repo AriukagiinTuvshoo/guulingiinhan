@@ -730,3 +730,31 @@
   .living-auth-shell .living-branch-cord { height: 18px; }
   .living-auth-shell .living-branch-trigger { right: -6px; top: 32%; }
 }
+
+.living-auth-compact-brand { display: none; }
+
+@media (max-width: 650px) {
+  .living-auth-shell--login[data-lit="true"] {
+    background: linear-gradient(160deg, #12382e, #081b16 78%);
+    transition: none;
+  }
+
+  .living-auth-shell--login .living-tree-stage,
+  .living-auth-shell--login .living-auth-stars,
+  .living-auth-shell--login .living-light-toggle-mini {
+    display: none;
+  }
+
+  .living-auth-compact-brand {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    padding-inline: 8px;
+    color: var(--gold);
+    font-weight: 700;
+    text-decoration: none;
+  }
+
+  .living-auth-shell--login .living-auth-card { backdrop-filter: none; }
+}

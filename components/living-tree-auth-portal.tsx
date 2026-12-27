@@ -41,14 +41,20 @@ export default function LivingTreeAuthPortal({
   }
 
   return (
-    <main className="living-auth-shell" data-lit={isLit ? 'true' : 'false'}>
+    <main className={`living-auth-shell living-auth-shell--${mode}`} data-lit={isLit ? 'true' : 'false'}>
       <div className="living-auth-stars" aria-hidden="true" />
 
       <section className="living-auth-frame" aria-label={regionLabel}>
+        {mode === 'login' && (
+          <Link prefetch={false} className="living-auth-compact-brand" href="/" aria-label="Гуулингийнхан нүүр хуудас">
+            <TreeDeciduous size={24} aria-hidden="true" />
+            ГУУЛИНГИЙНХАН
+          </Link>
+        )}
         {/* Left Interactive Living Heritage Tree */}
         <div className="living-tree-stage">
           <div className="living-tree-topbar">
-            <Link href="/" className="living-brand-link" aria-label="Нүүр хуудас">
+            <Link prefetch={false} href="/" className="living-brand-link" aria-label="Нүүр хуудас">
               <span className="living-brand-mark">
                 <TreeDeciduous size={22} />
               </span>
@@ -57,7 +63,7 @@ export default function LivingTreeAuthPortal({
                 <small>Миний удам · Манай түүх</small>
               </span>
             </Link>
-            <Link href="/" className="living-home-back">
+            <Link prefetch={false} href="/" className="living-home-back">
               ← Нүүр
             </Link>
           </div>
@@ -218,10 +224,10 @@ export default function LivingTreeAuthPortal({
           <div className={`living-auth-card${!isLit ? ' is-hidden' : ''}`} aria-hidden={!isLit}>
             <div className="living-auth-card-top">
               <div className="living-auth-mode-pill" role="navigation" aria-label="Нэвтрэх эсвэл бүртгүүлэх">
-                <Link href="/login" className={mode === 'login' ? 'is-active' : ''}>
+                <Link prefetch={false} href="/login" className={mode === 'login' ? 'is-active' : ''}>
                   Нэвтрэх
                 </Link>
-                <Link href="/register" className={mode === 'register' ? 'is-active' : ''}>
+                <Link prefetch={false} href="/register" className={mode === 'register' ? 'is-active' : ''}>
                   Бүртгүүлэх
                 </Link>
               </div>

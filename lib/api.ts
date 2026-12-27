@@ -118,6 +118,10 @@ async function getCsrfToken(): Promise<string> {
   return request;
 }
 
+export function warmCsrfToken(): void {
+  if (API_BASE) void getCsrfToken().catch(() => undefined);
+}
+
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (!API_BASE) {
     throw new ApiError(0, 'API тохиргоо олдсонгүй. Дахин оролдоно уу.', 'API_CONFIGURATION_MISSING');
