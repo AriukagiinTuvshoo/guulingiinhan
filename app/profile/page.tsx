@@ -396,6 +396,29 @@ function ProfilePageContent() {
     }
   }
 
+  async function linkMeToPerson() {
+    if (!family || !id || mutationBusy) return;
+    setMutationBusy(true);
+    setError('');
+    try {
+      await api<void>(`/families/${family}/persons/${id}/link-me`, { method: 'POST' });
+      const updatedUser = await api<import('../../lib/api').User>('/auth/me');
+      window.dispatchEvent(new CustomEvent('guulingiinhan:user-updated', { detail: updatedUser }));
+      if (person?.profile_photo_url) {
+        announcePhotoChange({
+          endpoint: `/families/${family}/persons/${id}/profile-photo`,
+          hasPhoto: true,
+          url: person.profile_photo_url,
+        });
+      }
+      setNotice('Энэ бүртгэлийг таны аккаунттай холболоо.');
+    } catch (cause) {
+      setError(cause instanceof ApiError ? (cause.validationMessage || cause.message) : 'Аккаунттай холбож чадсангүй.');
+    } finally {
+      setMutationBusy(false);
+    }
+  }
+
   async function removeProfilePhoto() {
     if (!family || !id || !person?.profile_photo_url || mutationBusy) return;
     const requestId = profileRequestRef.current;
@@ -588,6 +611,11 @@ function ProfilePageContent() {
               {person.can_edit_profile && (
                 <button type="button" onClick={() => { setEditingIsAlive(person.is_alive); setEditing((value) => !value); }}>
                   {editing ? 'Засахыг хаах' : 'Мэдээлэл засах'}
+                </button>
+              )}
+              {user && !user.person_id && person.is_alive && (
+                <button type="button" disabled={mutationBusy} onClick={() => void linkMeToPerson()}>
+                  Миний аккаунттай холбох
                 </button>
               )}
             </div>

@@ -346,7 +346,12 @@ export default function AppShell({ children }: { children: ReactNode }) {
     };
     const changed = (event: Event) => {
       const detail = (event as CustomEvent<PhotoChange>).detail;
-      if (detail?.endpoint === `${portraitIdentity}/profile-photo`) refresh();
+      if (detail?.endpoint === `${portraitIdentity}/profile-photo`) {
+        setOwnPortrait({
+          identity: portraitScope,
+          url: detail.hasPhoto ? (detail.url || `${detail.endpoint}?v=${Date.now()}`) : null,
+        });
+      }
     };
     refresh();
     window.addEventListener(PHOTO_CHANGED_EVENT, changed);
@@ -425,9 +430,19 @@ export default function AppShell({ children }: { children: ReactNode }) {
     if (!shouldRenderShell || !user?.id) return;
     let active = true;
     const refreshPhoto = (event: Event) => {
-      if ((event as CustomEvent<{ endpoint?: string }>).detail?.endpoint !== '/auth/me/photo') return;
+      const detail = (event as CustomEvent<PhotoChange>).detail;
+      if (detail?.endpoint !== '/auth/me/photo') return;
       invalidateApiCache('/auth/');
-      void api<User>('/auth/me').then(current => { if (active) setUser(current); }).catch(() => undefined);
+      if (active) {
+        setUser((prev) =>
+          prev
+            ? {
+                ...prev,
+                profile_photo_url: detail.hasPhoto ? (detail.url || `/auth/me/photo?v=${Date.now()}`) : null,
+              }
+            : prev,
+        );
+      }
     };
     const refreshUser = (event: Event) => {
       const updated = (event as CustomEvent<User>).detail;
@@ -663,7 +678,13 @@ export default function AppShell({ children }: { children: ReactNode }) {
               aria-expanded={accountOpen}
               onClick={() => { setMobileOpen(false); setAccountOpen((value) => !value); }}
             >
-              <ProfilePhoto url={headerPhoto} className="app-shell__avatar" name={user.display_name || 'Гишүүн'} fallback={(user.display_name?.trim().slice(0, 1) || 'Г').toUpperCase()} />
+              <ProfilePhoto
+                url={headerPhoto}
+                endpoint={portraitIdentity ? `${portraitIdentity}/profile-photo` : '/auth/me/photo'}
+                className="app-shell__avatar"
+                name={user.display_name || 'Гишүүн'}
+                fallback={(user.display_name?.trim().slice(0, 1) || 'Г').toUpperCase()}
+              />
               <span className="app-shell__account-name">{user.display_name || 'Гишүүн'}</span>
             </button>
           )}
