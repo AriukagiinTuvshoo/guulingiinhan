@@ -101,11 +101,8 @@ export function TreeExportModal({
     const cardBg = isDark ? P.darkSurface : isRoyal ? P.royalSurface : P.parchmentCard;
     const cardBorder = isDark ? P.darkBorder : isRoyal ? P.royalBorder : P.parchmentBorder;
 
-    const formattedDate = new Date().toLocaleDateString('mn-MN', {
-      year: 'numeric',
-      month: 'long',
-      day: 'numeric',
-    });
+    const now = new Date();
+    const formattedDate = `${now.getFullYear()} оны ${now.getMonth() + 1}-р сарын ${now.getDate()}`;
 
     let s = `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${totalW} ${totalH}" width="${paperWidth}mm" height="${paperHeight}mm">

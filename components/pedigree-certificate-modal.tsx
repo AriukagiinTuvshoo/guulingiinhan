@@ -99,7 +99,7 @@ export function PedigreeCertificateModal({
   if (!family || !lineage || typeof document === 'undefined') return null;
 
   const now = new Date();
-  const issued = `${now.getFullYear()} оны ${now.getMonth() + 1} сарын ${now.getDate()}`;
+  const issued = `${now.getFullYear()} оны ${now.getMonth() + 1}-р сарын ${now.getDate()}`;
   const roots = founderName || lineage.roots.join(' · ');
   const generations = stats?.generation_depth || lineage.depth;
   const displayRecipient = recipient.trim() || dedication;

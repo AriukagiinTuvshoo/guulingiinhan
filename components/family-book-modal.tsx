@@ -165,11 +165,8 @@ function BookEditor({ isOpen, onClose, family, tree }: FamilyBookModalProps & { 
   const peopleCount = tree?.persons.length ?? 0;
   const marriageCount = tree?.marriages.length ?? 0;
   const livingCount = (tree?.persons ?? []).filter((p) => p.is_alive).length;
-  const todayStr = new Date().toLocaleDateString('mn-MN', {
-    year: 'numeric',
-    month: 'long',
-    day: 'numeric',
-  });
+  const now = new Date();
+  const todayStr = `${now.getFullYear()} оны ${now.getMonth() + 1}-р сарын ${now.getDate()}`;
 
   function buildToonoVectorSvg(): string {
     const persons = tree?.persons ?? [];
