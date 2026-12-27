@@ -17,6 +17,11 @@ const upstream = vinextHandler as unknown as WorkerHandler;
 
 const worker = {
   async fetch(request: Request, env: unknown, ctx: unknown): Promise<Response> {
+    const url = new URL(request.url);
+    if (url.hostname === 'www.guulingiinhan.bid') {
+      url.hostname = 'guulingiinhan.bid';
+      return Response.redirect(url.toString(), 308);
+    }
     const response = await upstream.fetch(request, env, ctx);
     const headers = new Headers(response.headers);
     for (const [key, value] of SECURITY_HEADERS) {

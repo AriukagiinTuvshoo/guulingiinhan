@@ -44,7 +44,7 @@ function resolveMetadataBase(): URL {
       // Fall back to default staging host when malformed.
     }
   }
-  return new URL('https://guulingiinhan-staging.tuvshoo0331.workers.dev');
+  return new URL('https://guulingiinhan.bid');
 }
 
 export const metadata: Metadata = {

@@ -11,7 +11,7 @@ services:
       - key: APP_ENV
         value: staging
       - key: CORS_ORIGINS
-        value: https://guulingiinhan-staging.tuvshoo0331.workers.dev
+        value: https://guulingiinhan.bid,https://www.guulingiinhan.bid,https://guulingiinhan-staging.tuvshoo0331.workers.dev
       - key: STORAGE_PROVIDER
         value: s3
       - key: STORAGE_BUCKET
@@ -23,7 +23,7 @@ services:
       - key: EMAIL_PROVIDER
         sync: false
       - key: EMAIL_PUBLIC_BASE_URL
-        value: https://guulingiinhan-staging.tuvshoo0331.workers.dev
+        value: https://guulingiinhan.bid
       - key: SMS_PROVIDER
         value: disabled
       - key: DATABASE_URL
