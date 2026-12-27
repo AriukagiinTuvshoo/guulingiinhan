@@ -24,6 +24,12 @@
   background: linear-gradient(100deg, #071b18b0, #0a211c66), url('/heritage-steppe.webp') center / cover;
 }
 
+@media (max-width: 650px) {
+  .living-auth-shell[data-lit="true"] {
+    background-image: linear-gradient(100deg, #071b18b0, #0a211c66), url('/heritage-steppe-mobile.webp');
+  }
+}
+
 /* Starfield ambience */
 .living-auth-stars {
   position: absolute;

@@ -69,15 +69,16 @@ export default function LoginPage() {
       router.replace(`/invite#token=${encodeURIComponent(invite)}`);
       return;
     }
-    try {
-      await api('/admin/me');
+    const statusRequest = api<{ approved: boolean; clan_family_id: string | null }>('/clan/onboarding/status')
+      .catch(() => null);
+    const isAdmin = await api('/admin/me').then(() => true, () => false);
+    if (isAdmin) {
       router.replace('/admin');
       return;
-    } catch {
-      // Not a global admin; resolve direct landing route in 1 hop to avoid /dashboard -> /onboarding flash.
     }
-    try {
-      const status = await api<{ approved: boolean; clan_family_id: string | null }>('/clan/onboarding/status');
+
+    const status = await statusRequest;
+    if (status) {
       if (status.approved && status.clan_family_id) {
         router.replace(`/tree?family=${encodeURIComponent(status.clan_family_id)}`);
         return;
@@ -86,8 +87,6 @@ export default function LoginPage() {
         router.replace('/onboarding');
         return;
       }
-    } catch {
-      // Fallback if /clan/onboarding/status is unavailable
     }
     router.replace('/dashboard');
   }

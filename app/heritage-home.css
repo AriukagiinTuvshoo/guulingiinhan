@@ -137,7 +137,7 @@
 @media(max-width: 650px) {
   .heritage-view {
     background: linear-gradient(#081812aa, #0b19111a 22%, #081a16d9 51%, #081a16 95%),
-      url('/heritage-valley.webp') 76% top / auto 64% no-repeat, #081a16;
+      url('/heritage-valley-mobile.webp') 76% top / auto 64% no-repeat, #081a16;
     min-height: 0;
   }
   .heritage-view header { min-height: 74px; }

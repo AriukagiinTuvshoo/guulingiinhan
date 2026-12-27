@@ -271,35 +271,26 @@ function TreePageContent() {
       setSearchPage(null);
 
       try {
-        const familyData = await api<Family>('/families/' + encodeURIComponent(id), {
-          signal: controller.signal,
-        });
-        if (sequence !== loadSequence.current) return;
-
-        let treeData: TreeData;
-        const treeBase =
-          '/families/' +
-          encodeURIComponent(id) +
-          '/tree?depth=' +
-          String(nextDepth) +
-          '&node_limit=300';
-        try {
-          const query = preferredPersonId
-            ? treeBase + '&person_id=' + encodeURIComponent(preferredPersonId)
-            : treeBase;
-          treeData = await api<TreeData>(query, { signal: controller.signal });
-        } catch (cause) {
-          if (
-            preferredPersonId &&
-            cause instanceof ApiError &&
-            (cause.status === 404 || cause.status === 422) &&
-            sequence === loadSequence.current
-          ) {
-            treeData = await api<TreeData>(treeBase, { signal: controller.signal });
-          } else {
+        const familyPath = '/families/' + encodeURIComponent(id);
+        const treeBase = familyPath + '/tree?depth=' + String(nextDepth) + '&node_limit=300';
+        const query = preferredPersonId
+          ? treeBase + '&person_id=' + encodeURIComponent(preferredPersonId)
+          : treeBase;
+        const [familyData, treeData] = await Promise.all([
+          api<Family>(familyPath, { signal: controller.signal }),
+          api<TreeData>(query, { signal: controller.signal }).catch((cause: unknown) => {
+            if (
+              preferredPersonId &&
+              cause instanceof ApiError &&
+              (cause.status === 404 || cause.status === 422) &&
+              !controller.signal.aborted &&
+              sequence === loadSequence.current
+            ) {
+              return api<TreeData>(treeBase, { signal: controller.signal });
+            }
             throw cause;
-          }
-        }
+          }),
+        ]);
 
         if (sequence !== loadSequence.current || controller.signal.aborted) return;
 

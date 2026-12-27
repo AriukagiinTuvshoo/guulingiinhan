@@ -12,3 +12,11 @@ h2,
 h3 {
   font-family: var(--font-display);
 }
+
+/* Local serif fonts paint headings without waiting for a font on mobile. */
+@media (max-width: 650px) {
+  html:lang(mn) {
+    --font-noto-serif: Georgia, 'Times New Roman', serif;
+    --font-philosopher: Georgia, 'Times New Roman', serif;
+  }
+}
