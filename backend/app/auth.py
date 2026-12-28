@@ -603,6 +603,78 @@ def _record_login_attempt(db: Session, email: str, ip: str) -> int:
     return attempts
 
 
+def _person_photo_url_from_key(family_id: UUID, person_id: UUID, key: str | None) -> str | None:
+    if not key:
+        return None
+    prefix = f"profile-photos/{person_id}/"
+    if key.startswith(prefix) and key.endswith(".jpg"):
+        version = key[len(prefix):-4]
+        if len(version) == 36:
+            return f"/families/{family_id}/persons/{person_id}/profile-photo?v={version}"
+    return None
+
+
+def _resolve_user_photo_url(db: Session, user: User, person_id: UUID | None) -> str | None:
+    if user.profile_photo_key:
+        return "/auth/me/photo"
+    if person_id is not None:
+        linked_row = db.execute(
+            select(FamilyPerson.family_id, Person.profile_photo_key, Person.profile_photo_url)
+            .join(Person, Person.id == FamilyPerson.person_id)
+            .join(FamilyMember, FamilyMember.family_id == FamilyPerson.family_id)
+            .where(
+                Person.id == person_id,
+                FamilyMember.user_id == user.id,
+            )
+            .limit(1)
+        ).first()
+        if linked_row is not None:
+            fam_id, photo_key, legacy_url = linked_row
+            resolved = _person_photo_url_from_key(fam_id, person_id, photo_key) or legacy_url
+            if resolved:
+                return resolved
+    target_name = " ".join((user.display_name or "").split()).casefold()
+    if not target_name:
+        return None
+    candidates = db.execute(
+        select(
+            FamilyPerson.family_id,
+            Person.id,
+            Person.first_name,
+            Person.last_name,
+            Person.birth_date,
+            Person.profile_photo_key,
+            Person.profile_photo_url,
+            UserPersonLink.user_id,
+        )
+        .join(Person, Person.id == FamilyPerson.person_id)
+        .join(FamilyMember, FamilyMember.family_id == FamilyPerson.family_id)
+        .outerjoin(UserPersonLink, UserPersonLink.person_id == Person.id)
+        .where(
+            FamilyMember.user_id == user.id,
+            Person.is_alive.is_(True),
+            (Person.profile_photo_key.is_not(None) | Person.profile_photo_url.is_not(None)),
+        )
+    ).all()
+    matches: list[str] = []
+    seen_person_ids: set[UUID] = set()
+    for fam_id, pid, first_name, last_name, birth_date, photo_key, legacy_url, linked_uid in candidates:
+        if pid in seen_person_ids:
+            continue
+        if linked_uid is not None and linked_uid != user.id:
+            continue
+        if is_minor(birth_date) is True:
+            continue
+        name_lf = " ".join(f"{last_name or ''} {first_name or ''}".split()).casefold()
+        name_fl = " ".join(f"{first_name or ''} {last_name or ''}".split()).casefold()
+        if target_name in {name_lf, name_fl}:
+            resolved = _person_photo_url_from_key(fam_id, pid, photo_key) or legacy_url
+            if resolved:
+                seen_person_ids.add(pid)
+                matches.append(resolved)
+    return matches[0] if len(matches) == 1 else None
+
+
 def _user_output(db: Session, user: User) -> UserOutput:
     if user.__dict__.get("_has_cached_person_id"):
         person_id = cast(UUID | None, user.__dict__.get("_cached_person_id"))
@@ -611,8 +683,11 @@ def _user_output(db: Session, user: User) -> UserOutput:
             select(UserPersonLink.person_id).where(UserPersonLink.user_id == user.id)
         )
     return UserOutput(
-        id=user.id, email=user.email, display_name=user.display_name, person_id=person_id,
-        profile_photo_url="/auth/me/photo" if user.profile_photo_key else None,
+        id=user.id,
+        email=user.email,
+        display_name=user.display_name,
+        person_id=person_id,
+        profile_photo_url=_resolve_user_photo_url(db, user, person_id),
     )
 
 

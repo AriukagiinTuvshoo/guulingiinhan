@@ -1041,7 +1041,7 @@
 .app-shell__account{position:relative;justify-self:end}
 .app-shell__account-button{display:flex;align-items:center;gap:8px;min-height:40px;border:1px solid transparent;border-radius:8px;background:transparent;color:#40574d;padding:4px 7px;cursor:pointer}
 .app-shell__account-button:hover,.app-shell__account-button:focus-visible{border-color:#d4c7ae;background:#f4eddf;outline:2px solid #aa8d50;outline-offset:2px}
-.app-shell__avatar{width:30px;height:30px;display:grid;place-items:center;border:1px solid #c6b58e;background:#e8e0ce;color:#426053;border-radius:50%;font:600 11px Georgia,"Times New Roman",serif}
+.app-shell__avatar{width:30px;height:30px;display:grid;place-items:center;border:1px solid #c6b58e;background:#e8e0ce;color:#426053;border-radius:50%;object-fit:cover;flex-shrink:0;font:600 11px Georgia,"Times New Roman",serif}
 .app-shell__account-name{max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size: 12px}
 .app-shell__account-menu{position:absolute;right:0;top:48px;width:248px;z-index:80;display:grid;gap:4px;padding:8px;border:1px solid var(--ui-border, #d5c8b1);background:var(--ui-surface, #faf5eb);box-shadow:0 16px 34px rgba(60,44,23,.16);border-radius:12px}
 .app-shell__account-heading{padding:9px 10px;border-bottom:1px solid var(--ui-border, #e2d9ca);margin-bottom:2px}

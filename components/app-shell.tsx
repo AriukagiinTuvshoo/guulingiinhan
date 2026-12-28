@@ -431,17 +431,26 @@ export default function AppShell({ children }: { children: ReactNode }) {
     let active = true;
     const refreshPhoto = (event: Event) => {
       const detail = (event as CustomEvent<PhotoChange>).detail;
-      if (detail?.endpoint !== '/auth/me/photo') return;
-      invalidateApiCache('/auth/');
-      if (active) {
-        setUser((prev) =>
-          prev
-            ? {
-                ...prev,
-                profile_photo_url: detail.hasPhoto ? (detail.url || `/auth/me/photo?v=${Date.now()}`) : null,
-              }
-            : prev,
-        );
+      if (!detail?.endpoint) return;
+      if (detail.endpoint === '/auth/me/photo') {
+        invalidateApiCache('/auth/');
+        if (active) {
+          setUser((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  profile_photo_url: detail.hasPhoto ? (detail.url || `/auth/me/photo?v=${Date.now()}`) : null,
+                }
+              : prev,
+          );
+        }
+        return;
+      }
+      if (detail.endpoint.includes('/profile-photo') && !user?.person_id) {
+        invalidateApiCache('/auth/');
+        void api<User>('/auth/me').then((current) => {
+          if (active) setUser(current);
+        }).catch(() => undefined);
       }
     };
     const refreshUser = (event: Event) => {
