@@ -66,7 +66,7 @@ test('tree, families and dashboard screens stay inside the viewport at every rel
   const family = await familyId(page);
   const screens = [
     { label: 'tree', path: `/tree?family=${family}`, region: () => page.getByRole('region', { name: 'Удмын модны ажлын хэсэг' }) },
-    { label: 'families', path: '/families', region: () => page.getByRole('heading', { name: 'Миний гэр бүлүүд' }) },
+    { label: 'families', path: `/families?family=${family}`, region: () => page.getByRole('heading', { name: 'Миний гэр бүлүүд' }) },
     { label: 'dashboard', path: `/dashboard?family=${family}`, region: () => page.getByRole('navigation', { name: 'Гэр бүлийн сангийн тойм' }) },
   ];
   for (const screen of screens) {

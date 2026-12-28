@@ -19,7 +19,9 @@ assert.ok(memoryDraftError('   ', 'family', []));
 assert.ok(memoryDraftError('Title', 'unknown', []));
 assert.ok(memoryDraftError('Title', 'family', [{ type: 'text/plain', size: 10 }]));
 assert.ok(memoryDraftError('Title', 'family', [{ type: '', size: 10 }]));
-assert.ok(memoryDraftError('Title', 'family', [{ type: 'image/png', size: 10 * 1024 * 1024 + 1 }]));
+// The raw picker accepts up to 25 MiB. The upload pipeline then targets 10 MiB.
+assert.equal(memoryDraftError('Title', 'family', [{ type: 'image/png', size: 25 * 1024 * 1024 }]), null);
+assert.ok(memoryDraftError('Title', 'family', [{ type: 'image/png', size: 25 * 1024 * 1024 + 1 }]));
 for (const visibility of ['private', 'family', 'public']) {
   assert.equal(memoryDraftError('Title', visibility, []), null);
   for (const type of ['image/jpeg', 'image/png', 'image/webp']) assert.equal(memoryDraftError('Title', visibility, [{ type, size: 100 }]), null);
