@@ -249,7 +249,9 @@ def test_guardian_grant_serializes_behind_family_detach(pg_sessions):
         thread = Thread(target=worker)
         thread.start()
         assert not done.wait(1), "guardian grant did not serialize behind the family lock"
-        remove_person_from_family(ids[0], ids[1], owner_db.get(User, ids[2]), owner_db)
+        remove_person_from_family(
+            ids[0], ids[1], force=False, user=owner_db.get(User, ids[2]), db=owner_db,
+        )
         assert done.wait(10)
 
     assert outcome["status"] == 404
